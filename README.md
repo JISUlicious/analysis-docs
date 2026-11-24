@@ -13,7 +13,7 @@ google-adk/
 └── architecture/        설계 개념 — 1.x↔2.x, 그래프와 에이전트 루프의 자리
 mcp/                     MCP(Model Context Protocol) — 개념·구조·다이어그램
 freebuff/                Freebuff — 무료 AI 코딩 에이전트의 경제 구조 분석
-agent-skills/            Agent Skills — 작성 표준·검증기·템플릿
+agent-skills/            Agent Skills — 작성 표준·검증기·템플릿·비밀값 처리
 agentic-analysis/        에이전틱 데이터 분석·RCA — 기법별 적용 지형, 연구 조사, SECOM 실행 검증
 memory/                  Python 웹서버 메모리 관리 — 기본 · MCP 서버(2.0+) · Google ADK(1.x/2.x)
 ```
@@ -247,6 +247,7 @@ Anthropic **Agent Skills**의 작성 표준. 공식 문서 4종과 Anthropic이 
 | [P0 템플릿](agent-skills/templates/SKILL.md) | 이식형 뼈대 — 스펙 6필드만, 어느 서피스에서나 로드됨 |
 | [P1 템플릿](agent-skills/templates/SKILL.claude-code.md) | Claude Code 확장 뼈대 — 주입·인자·fork의 실패 모드 주석 포함 |
 | [구조도 (draw.io)](agent-skills/Agent_Skills_구조도.drawio) | 3단계 로딩 · 규격 · 이름 규칙 · 수명주기 · 배포 경로 한 장 |
+| [비밀값 처리](agent-skills/Agent_Skills_비밀값_처리.md) | API 키·토큰을 스킬에서 다루는 법 — 위험 두 갈래(맥락 노출·주변 탈취), 개방 표준 현황, Claude Code·Managed Agents·Codex·OpenClaw·Hermes·ADK v2.15.0의 주입 방식, 작성 규칙. 기준일 **2026-11-24** |
 
 ### 핵심 요약
 
@@ -271,6 +272,10 @@ Anthropic **Agent Skills**의 작성 표준. 공식 문서 4종과 Anthropic이 
   → 100줄을 쓴다. 300줄 기준은 101~300줄 구간에서 **미리보기가 잘리는데 목차가 없는 상태**를 허용한다.
 - **강제 어법은 안티패턴이다.** 대문자 `MUST`/`ALWAYS`가 눈에 띄면 경고 신호 — 재구성해서
   **왜 중요한지**를 설명하는 쪽이 더 효과적이라고 공식 스킬 제작 가이드가 명시한다.
+- **비밀값은 이름으로만, 값은 맥락 밖에서.** 개방 표준엔 비밀값 필드가 없고, 대부분의 하네스는 스킬
+  스크립트에 하네스 환경을 그대로 물려준다(Claude Code 샌드박스, Codex 기본 정책, ADK 로컬 경로).
+  실측 연구에서 스킬 비밀값 누출의 73.5%가 디버그 로그였다 — stdout이 곧 맥락이기 때문이다. 가장 강한
+  형태는 가짜 값을 두고 나가는 길목에서 바꿔 넣는 중개(Claude Code `mask`, Managed Agents 볼트)다.
 - **트리거되는 것과 잘 되는 것은 다르다.** 평가는 항상 **새 세션**에서 A/B로. 스킬을 만들며
   쌓인 컨텍스트가 지침의 공백을 가린다. 트리거 정확도는 20개 쿼리(절반은 near-miss 부정
   케이스)를 3회씩 돌려 60/40 분할의 **test 점수**로 고른다.

@@ -958,6 +958,14 @@ D5: 스킬의 내용은 **설명대로일 때 사용자를 놀라게 하지 않�
 | 번들 스킬 끄기 | `disableBundledSkills` (`/doctor` 제외) |
 | 엔터프라이즈 스캔 | claude.ai/Cowork 업로드 커스텀 스킬에 한해 Skill content scanning |
 
+### 11.5 비밀값은 이름으로만 **[표준]**
+
+API 키·토큰은 스킬에 **변수 이름으로만** 쓰고, 값은 스크립트가 환경이나 비밀 관리자에서 직접 읽는다.
+스크립트의 stdout·stderr는 모델 맥락에 들어가므로 값이 섞일 수 있는 출력을 내지 않는다. 개방 표준에는 비밀값
+선언 필드가 없어 `compatibility`에 문장으로 적는다. 하네스별 주입 방식(Claude Code `mask`·`userConfig`,
+Managed Agents 볼트, Codex·OpenClaw·Hermes·ADK)과 작성 규칙은
+[비밀값 처리](Agent_Skills_비밀값_처리.md)에 따로 정리했다.
+
 ---
 
 ## 12. 최종 체크리스트
@@ -1010,6 +1018,7 @@ D5: 스킬의 내용은 **설명대로일 때 사용자를 놀라게 하지 않�
 - [ ] 실행인지 참조인지 명시
 - [ ] 중요한 작업에 검증 단계
 - [ ] MCP 도구는 `Server:tool` 완전 수식
+- [ ] 비밀값은 이름으로만, 출력·명령줄 인자·state에 값 없음 ([비밀값 처리 §7](Agent_Skills_비밀값_처리.md))
 
 ### 평가
 
@@ -1037,3 +1046,4 @@ D5: 스킬의 내용은 **설명대로일 때 사용자를 놀라게 하지 않�
 | [`templates/SKILL.md`](templates/SKILL.md) | P0(이식형) 뼈대 |
 | [`templates/SKILL.claude-code.md`](templates/SKILL.claude-code.md) | P1(Claude Code 확장) 뼈대 |
 | [`Agent_Skills_구조도.drawio`](Agent_Skills_구조도.drawio) | 3단계 로딩·수명주기·배포 경로 |
+| [`Agent_Skills_비밀값_처리.md`](Agent_Skills_비밀값_처리.md) | §11.5의 상세 — API 키·토큰 처리, 하네스별 주입 방식, 작성 규칙 |
