@@ -16,6 +16,7 @@ freebuff/                Freebuff — 무료 AI 코딩 에이전트의 경제 �
 agent-skills/            Agent Skills — 작성 표준·검증기·템플릿·비밀값 처리
 agentic-analysis/        에이전틱 데이터 분석·RCA — 기법별 적용 지형, 연구 조사, SECOM 실행 검증
 memory/                  Python 웹서버 메모리 관리 — 기본 · MCP 서버(2.0+) · Google ADK(1.x/2.x)
+agent-modules/           에이전트 구현 모듈 대응표 · 하니스 확장(MCP·Skills·플러그인) 사용자 기능과 실제 사례
 ```
 
 ---
@@ -371,3 +372,39 @@ Anthropic **Agent Skills**의 작성 표준. 공식 문서 4종과 Anthropic이 
 - **ADK의 MCP 세션 풀은 헤더 해시가 키다.** 사용자별 토큰을 헤더에 넣으면 사용자 수만큼 세션이 쌓이고
   1.x에는 만료가 없다.
 - 2.x에서도 **InMemory 세션 무한 누적·요청당 deepcopy·`max_llm_calls` 호출별 리셋**은 그대로다.
+
+---
+
+# 에이전트 구현 모듈 · 하니스 확장
+
+📁 [`agent-modules/`](agent-modules/)
+
+에이전트를 직접 구현할 때 필요한 모듈을 SDK·하니스 11종에서 대조하고, 코딩 하니스들이 MCP·Skills·
+명령·플러그인을 사용자에게 어떻게 열어 두는지, 사람들이 그걸로 무엇을 만들었는지를 정리했다.
+조사일 **2026-11-26**(모듈 대응표) · **2026-12-02**(하니스 4편). 공식 문서와 태그 고정 소스, 저장소 파일 직접 확인 기준.
+
+| 문서 | 내용 |
+|---|---|
+| [에이전트 구현 모듈 대응표](agent-modules/에이전트_구현모듈_대응표.md) | SDK 6종(Claude Agent SDK·OpenAI Agents·LangGraph 계열·Pydantic AI·smolagents·ADK) · 코딩 하니스 5종의 모듈 대응, 핵심 인터페이스, 빠진 모듈 후보, 최소 에이전트와 프로덕션 하니스의 차이 |
+| [하니스 MCP · Skills 사용자 기능](agent-modules/하니스_MCP_Skills_사용자기능.md) | 12종 하니스에서 사용자가 보고 입력하는 것 — MCP 추가·인증·도구 승인, skill 호출·탐색 경로, 커스텀 명령의 skill 흡수, 플러그인 번들 항목, 하니스별 특화 기능 |
+| [하니스 확장 실제 사례](agent-modules/하니스_확장_실제사례.md) | 8종 하니스에서 MCP·Skills·커스텀 명령·플러그인으로 만든 사례 19건(+여러 확장점을 엮은 9건), 출처 유형·근거 수준·신뢰도 표기 |
+| [skill 스크립트와 MCP 세트](agent-modules/하니스_skill_스크립트와_MCP세트.md) | skill이 번들한 스크립트의 용도 7분류, progressive disclosure 1차 근거, 하니스별 스크립트 실행 조건, MCP 대신 스크립트의 찬반, ClawHub 악성 skill / skill+MCP 세트 배포와 의존 선언 3방식 |
+| [내장 기능 연동 사례](agent-modules/하니스_내장기능_연동사례.md) | skill·MCP가 하니스 내장 기능(승인·plan mode·압축·태스크·상태줄·패널·Artifact)과 맞물리는 사례 20건, MCP 프리미티브별 하니스 차이와 공식 지원 매트릭스, 연동 패턴 5종, 하니스별 개방도 |
+| [상세/](agent-modules/상세/) | 프레임워크별 모듈 대응 원자료 7편, 하니스별 사용자 기능 조사 원자료 6편 |
+
+### 핵심 요약
+
+- **11개 대상 모두에 있는 모듈은 넷이다**: Model client, Loop, Context 조립, Tool 실행기. Hook·Middleware는
+  여러 프레임워크에서 compaction·권한·HITL·skills를 얹는 기반 계층이고, 세션 저장·체크포인트·압축은 한 저장 구조를 공유하는 경우가 많다.
+- **`SKILL.md` + `name`·`description`과 `AGENTS.md`는 사실상 공통 형식이 됐다.** 반면 "커스텀 명령"은 skill로
+  흡수되는 중이고(Claude Code는 완전히 합쳤다), `/` 메뉴 하나에 내장 명령·skill·MCP prompt가 섞여 나온다.
+- **skill에 스크립트를 넣는 이유는 결정성과 컨텍스트 절약이다.** 1차 근거 넷이 같은 말을 한다 — 스크립트는 소스를
+  읽히지 말고 블랙박스로 실행시켜라. 대가는 실행 환경과 보안이고, ClawHub 사건에서 지배적인 공격 경로는 번들 스크립트가
+  아니라 **설치 안내 문장**이었다(341건 중 335건).
+- **skill + MCP 세트에서 역할이 갈린다**: MCP가 외부 접근을, skill이 순서·기본값·좋은 결과의 모양을 맡는다.
+  skill→MCP 의존을 스키마로 선언하는 곳은 Codex `agents/openai.yaml`의 `dependencies.tools` 정도이고, 내장 기능 의존은
+  선언할 방법이 없어 설명 문장에 쓴다.
+- **확장과 내장이 맞물리는 방식은 다섯 갈래다**: 확장→내장 호출, 내장→확장 트리거, 내장 UI 차용, **내장을 대체·가로챔**,
+  하니스 자신의 기록 읽기. 네 번째가 사고 시 가장 추적하기 어렵다(opencode는 압축을, Codex는 승인을 확장에 넘긴다).
+- **개방도는 아키텍처를 따라간다**: opencode는 서버·TUI·GUI·RPC part로 UI와 루프를 둘 다 열고, Antigravity는 MCP Apps
+  UI를 가장 넓게 렌더하고, Claude Code는 mod·상태줄은 열지만 MCP의 HTML UI는 인식만 하고 렌더하지 않는다.
