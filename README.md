@@ -10,7 +10,8 @@ google-adk/
 ├── classifiers/         결정 모델 분류기 — Decisions · SystemOne API 도입 현황
 ├── releases/            릴리스·개발 운영 현황 — 주기, 깨지는 변경, 기여 구조
 ├── migration/           저장소 문서의 2.x 격차 점검 — 1.26.0 문서 ↔ v2.14.0
-└── architecture/        설계 개념 — 1.x↔2.x, 그래프와 에이전트 루프의 자리
+├── architecture/        설계 개념 — 1.x↔2.x, 그래프와 에이전트 루프의 자리
+└── prompt-pipeline/     프롬프트 파이프라인 — 사용자 입력이 모델 요청이 되기까지(v2.15.1)
 mcp/                     MCP(Model Context Protocol) — 개념·구조·다이어그램
 freebuff/                Freebuff — 무료 AI 코딩 에이전트의 경제 구조 분석
 agent-skills/            Agent Skills — 작성 표준·검증기·템플릿·비밀값 처리
@@ -163,6 +164,35 @@ agent-modules/           에이전트 구현 모듈 대응표 · 하니스 확�
 - **절차 강제에 필요한 것은 거친 상태 기계**: explore→plan→code→verify는 되돌아가는 상태 기계다. "단계 = 정책 묶음, 전이 = 하네스가 판정하는 가드", 게이트 판정은 외부(테스트·별도 검증자)여야 한다. 대화형 하드 게이트는 스텝 경계 콜백에 둔다.
 - **루트를 `Workflow`로 바꾸면 위임 의미론이 바뀐다**: 노드 안의 `transfer_to_agent`는 그 노드를 끝내고, 대상은 스케줄러가 다음 노드 실행으로 이어 돌린다.
 - **생성은 선언이 아니라 기록**: 필요한 원시는 "저널 + 스텝 경계 훅". `ctx.run_node()`는 직접 `await`할 때만 부모와 수명이 묶이므로, "지금 띄우고 나중에 수거"하는 모양에서는 완료 결과를 안정적인 키로 저널에 남기는 일을 하네스가 맡아야 한다.
+
+## 8. 프롬프트 파이프라인 — 사용자 입력이 모델 요청이 되기까지
+
+📁 [`google-adk/prompt-pipeline/`](google-adk/prompt-pipeline/)
+
+v2.15.1 소스 분석 + 같은 버전 설치본에서 mock 모델로 **실제 요청 전문을 캡처**한 실측(일반·static 지침·에이전트 전환 3시나리오).
+
+| 문서 | 내용 |
+|---|---|
+| [프롬프트 파이프라인 분석](google-adk/prompt-pipeline/ADK_프롬프트_파이프라인_분석.md) | Runner 입구 7단계, 스텝 루프, 요청 프로세서 16개의 순서·제약·채우는 칸, system_instruction 누적 순서와 `{state}` 치환 규칙, 세션 이벤트→contents 8단계, static/동적 지침의 위치 이동, 전환 시 인용 블록, 모델 호출 전후 10단계, 실측 콜백 순서, 개입 지점 표 |
+| [실측 트레이스](google-adk/prompt-pipeline/ADK_프롬프트_파이프라인_실측트레이스.md) | 세 시나리오의 LLM 호출별 system_instruction 전문·도구 선언·contents·콜백 순서·세션 이벤트 (스크립트 출력에서 생성) |
+| [캡처 스크립트](google-adk/prompt-pipeline/probe_pipeline.py) | `BaseLlm`을 상속한 각본 모델이 받은 `LlmRequest`를 기록. 네트워크 불필요 |
+
+### 핵심 요약
+
+- **프롬프트는 저장되지 않는다.** 스텝(=LLM 호출 1회)마다 `LlmRequest()`를 새로 만들고 프로세서 16개(AutoFlow)가
+  세션 이벤트를 다시 읽어 조립한다. 에이전트의 기억은 세션 이벤트 로그 하나이고 프롬프트는 그 투영이다.
+- **사용자 입력은 세션 이벤트가 된 뒤에 프롬프트로 들어간다.** 입구에서 플러그인 `on_user_message_callback`이
+  메시지를 바꿀 수 있고, 바뀐 내용이 `author="user"` 이벤트로 저장돼 다음 턴에도 남는다.
+- **system_instruction은 `"\n\n"` 이어 붙이기**: 개발자 지침 → 정체성 문장 → 플래너·코드 실행·출력 스키마·전환 안내 →
+  도구가 선언 순서대로 붙이는 안내(skill 목록, 메모리, 예시, MCP 도구 설명 머리말 등). `{key}`가 상태에 없으면 `KeyError`, `{key?}`는 빈 문자열, InstructionProvider는 치환 안 함.
+- **`static_instruction`을 쓰면 동적 지침이 system에서 빠져** 마지막 사용자 입력 바로 앞의 user content로 간다
+  (함수 응답 직후면 그 뒤). 경계 표식으로 감싸고 이력에는 남기지 않는다 — 캐시 접두부를 지키기 위한 배치다.
+- **도구가 붙이는 동적 지침도 v2.15.0부터 기본으로 contents에 들어간다**(`DYNAMIC_INSTRUCTION_ROUTING`
+  `default_on` False→True). v2.14.x에서 올리면 위치가 조용히 바뀐다.
+- **전환하면 system과 도구가 통째로 바뀌고, 앞 에이전트의 말은 user 역할의 인용 블록으로 강등된다.** MCP 도구 설명도
+  같은 방식으로 감싸인다. 2.x의 프롬프트 조립은 주입 방어 계층을 겸한다.
+- 실측에서 전환한 에이전트의 `after_agent` 콜백은 호출되지 않았다. 2.x 스케줄러 래퍼가 전환 신호를 보면 그 에이전트의
+  실행을 닫고 대상 에이전트를 다음 노드로 돌리기 때문이다. 다음 턴은 Runner가 마지막으로 답한 에이전트(전환 대상)에게 바로 보낸다.
 
 ---
 
