@@ -176,6 +176,7 @@ v2.15.1 소스 분석 + 같은 버전 설치본에서 mock 모델로 **실제 �
 | [프롬프트 파이프라인 분석](google-adk/prompt-pipeline/ADK_프롬프트_파이프라인_분석.md) | Runner 입구 7단계, 스텝 루프, 요청 프로세서 16개의 순서·제약·채우는 칸, system_instruction 누적 순서와 `{state}` 치환 규칙, 세션 이벤트→contents 8단계, static/동적 지침의 위치 이동, 전환 시 인용 블록, 모델 호출 전후 10단계, 실측 콜백 순서, 개입 지점 표 |
 | [실측 트레이스](google-adk/prompt-pipeline/ADK_프롬프트_파이프라인_실측트레이스.md) | 세 시나리오의 LLM 호출별 system_instruction 전문·도구 선언·contents·콜백 순서·세션 이벤트 (스크립트 출력에서 생성) |
 | [캡처 스크립트](google-adk/prompt-pipeline/probe_pipeline.py) | `BaseLlm`을 상속한 각본 모델이 받은 `LlmRequest`를 기록. 네트워크 불필요 |
+| [발표 슬라이드](google-adk/prompt-pipeline/ADK_프롬프트_파이프라인_슬라이드.html) | 한 턴에서 모델 요청이 만들어지는 과정을 범주 9개(턴 진입 → 전환·반복)로 따라가며 단계마다 요청이 어떻게 바뀌는지 보여 주는 HTML 덱 43쪽. 채팅 템플릿 번외(Qwen3·Gemma 4·gpt-oss), 흐름 제어, 전체 화이트보드 포함. 실측은 1.26.0 mock 모델. 브라우저로 열고 ←/→로 넘김 |
 
 ### 핵심 요약
 

@@ -1,0 +1,1485 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ADK 프롬프트 파이프라인 덱</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Noto+Sans+KR:wght@400;500;700&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --outer:#C9CACC; --slide:#EDEDEA; --ink:#1A1A18; --muted:#55554F; --body:#3A3A36;
+  --accent:#F0591E; --soft:#E0E0DB; --line:#1A1A18;
+  --font:'Space Grotesk','Noto Sans KR',system-ui,sans-serif;
+  --mono:'JetBrains Mono',ui-monospace,Menlo,Consolas,monospace;
+  --s:1;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--outer);color:var(--ink);font-family:var(--font);overflow:hidden}
+/* 한국어 줄바꿈은 어절 단위로("되풀/이함"처럼 낱말 안에서 끊지 않게) */
+body{word-break:keep-all;overflow-wrap:break-word}
+#stage{position:fixed;inset:0}
+.slide{position:absolute;left:50%;top:50%;width:1280px;height:720px;margin:-360px 0 0 -640px;background:var(--slide);
+  padding:56px 80px 60px;display:flex;flex-direction:column;justify-content:space-between;visibility:hidden;transform:scale(var(--s))}
+.slide.on{visibility:visible}
+
+/* 머리와 꼬리 */
+.sh{display:flex;justify-content:space-between;align-items:flex-end;gap:24px;flex:none}
+.sh h2{margin:0 0 14px;font-size:42px;font-weight:700;letter-spacing:-.02em;line-height:1.15}.meta{margin-bottom:20px;display:flex;align-items:center;gap:14px;font-size:16px;font-weight:500;color:var(--muted);white-space:nowrap}
+.meta .chk{font-size:13px;border:1.5px dashed var(--muted);border-radius:999px;padding:2px 10px}
+.body{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:6px 0}
+.sf{display:flex;justify-content:space-between;align-items:flex-end;gap:40px;flex:none;min-height:56px}
+.note{display:flex;flex-direction:column;gap:14px}
+.note i{display:block;width:48px;height:3px;background:var(--accent)}
+.note p{margin:0;max-width:800px;font-size:22px;line-height:1.5;color:var(--body);text-wrap:pretty}
+.side-info{display:flex;flex-direction:column;align-items:flex-end;gap:8px;font-size:15px;color:var(--muted);text-align:right;max-width:400px;flex:none}
+.legend{display:flex;gap:22px;flex-wrap:wrap;justify-content:flex-end}
+.legend span{display:flex;align-items:center;gap:8px}
+.legend b{display:inline-block;width:32px;border-top:2px solid var(--line)}
+.legend b.dash{border-top-style:dashed}
+
+/* 알약 노드 */
+.pill{border:2px solid var(--line);border-radius:999px;padding:0 26px;min-height:56px;display:flex;flex-direction:column;justify-content:center;gap:2px;background:var(--slide)}
+.pill .t{font-size:22px;font-weight:500;line-height:1.2}
+.pill .c{font-size:15px;color:var(--muted);line-height:1.3}
+.pill.key{background:var(--accent);border-color:var(--accent)}
+.pill.key .t{font-weight:700}
+.pill.key .c{color:#2B1A12}
+.pill.prob:not(.key) .t{color:var(--accent);font-weight:700}
+
+/* 화살표 */
+.arr{display:flex;align-items:center}
+.arr b{flex:1;border-top:2px solid var(--line)}
+.arr.dash b{border-top-style:dashed}
+.arr .hd{width:0;height:0;border-left:11px solid var(--line);border-top:7px solid transparent;border-bottom:7px solid transparent}
+.arr.w48{width:48px;flex:none}
+
+/* 관계 그래프 */
+.hub{display:flex;align-items:stretch;justify-content:center;width:100%}
+.hub .col{position:relative;display:flex;flex-direction:column;justify-content:center;gap:var(--gap);width:310px;flex:none}
+.hub .col .pill{height:var(--ph)}
+.hub .arrows{display:flex;flex-direction:column;justify-content:center;gap:var(--gap);flex:1;min-width:56px}
+.hub .arrows.fixed{flex:0 0 120px}
+.hub .arrows .arr{height:var(--ph);flex:none}
+.hub .center{flex:none;min-width:250px;max-width:340px;border-radius:44px;padding:20px 32px}
+.hub .center .t{font-size:30px;letter-spacing:-.01em}
+.ccap{position:absolute;top:-30px;left:6px;font-size:15px;color:var(--muted);font-weight:500}
+.hub .col.grp{width:350px;gap:0;padding:20px;background:var(--soft);border-radius:34px}
+.varr{height:30px;flex:none;display:flex;flex-direction:column;align-items:center}
+.varr b{flex:1;border-left:2px solid var(--line)}
+.varr i{width:0;height:0;border-top:10px solid var(--line);border-left:7px solid transparent;border-right:7px solid transparent}
+.chips{display:flex;flex-direction:column;align-items:flex-start;gap:10px;margin-top:34px;font-size:16px;color:var(--muted)}
+.chips .crow{display:flex;gap:10px;flex-wrap:wrap}
+.chips span{border:1.5px solid var(--muted);border-radius:999px;padding:4px 14px;color:var(--ink)}
+.stackv{display:flex;flex-direction:column;align-items:center;width:100%}
+
+/* 흐름 */
+.flow{display:flex;align-items:flex-start;width:100%}
+.flow .step{display:flex;flex-direction:column;align-items:center;gap:12px;flex:none}
+.flow .step .pill{height:72px;align-items:center;padding:0 26px}
+.flow .step .pill .t{font-size:23px;font-weight:700;text-align:center;white-space:nowrap}
+.flow .cap{font-size:15px;color:var(--muted);text-align:center;line-height:1.4;max-width:220px}
+.flow .link{flex:1;min-width:26px;height:72px}
+.flow.dense .step .pill{height:62px;padding:0 18px}
+.flow.dense .step .pill .t{font-size:19px}
+.flow.dense .link{height:62px}
+.flows{display:flex;flex-direction:column;gap:46px;width:100%}
+.frow{display:flex;align-items:flex-start;gap:24px}
+.flab{width:210px;flex:none;height:72px;display:flex;align-items:center;font-size:19px;font-weight:700;color:var(--muted)}
+
+/* 짝 */
+.pairs{display:flex;flex-direction:column;gap:22px;width:100%}
+.prow{display:flex;align-items:center}
+.prow .pill{height:80px;flex:none}
+.prow .pa{width:380px}
+.prow .pb{min-width:380px;max-width:520px}
+.prow .arr{flex:1;height:80px}
+.pairs.grid{display:grid;grid-template-columns:380px 1fr 400px;gap:22px 0;align-items:center}
+.pairs.grid .pill,.pairs.grid .arr{height:80px}
+.pairs.grid .pb.span{height:auto;align-self:stretch;border-radius:44px}
+
+/* 카드 */
+.cards{display:grid;gap:20px;width:100%}
+.card{border:2px solid var(--line);border-radius:28px;padding:22px 26px;display:flex;flex-direction:column;gap:8px;min-height:118px;justify-content:center}
+.card .t{font-size:24px;font-weight:700;line-height:1.2}
+.card .c{font-size:17px;color:var(--muted);line-height:1.45}
+.card.key{background:var(--accent);border-color:var(--accent)}
+.card.key .c{color:#2B1A12}
+.cardrows{display:flex;flex-direction:column;gap:20px;width:100%}
+.cardrow{display:flex;gap:20px;justify-content:center}
+.cardrow .card{flex:none}
+
+/* 표 */
+.tblwrap{width:100%;display:flex;flex-direction:column;gap:18px}
+.jt{width:100%;border-collapse:collapse;table-layout:fixed}
+.jt th,.jt td{border-top:2px solid var(--line);padding:16px 18px;text-align:left;vertical-align:top;font-size:19px;line-height:1.45}
+.jt tr:last-child th,.jt tr:last-child td{border-bottom:2px solid var(--line)}
+.jt tr:first-child th{font-size:17px;color:var(--muted);font-weight:500}
+.jt .rh{width:250px;font-size:20px;font-weight:700}
+.jt .corner{width:250px}
+.tfoot2{font-size:17px;color:var(--muted);line-height:1.5}
+.jt.compact th,.jt.compact td{padding:11px 16px}
+
+/* 코드 */
+.cwrap{display:flex;gap:28px;width:100%;align-items:center}
+.duo{display:flex;gap:40px;width:100%}
+.dcol{flex:1;display:flex;flex-direction:column;gap:18px}
+.dcol .pill{align-self:stretch;min-height:80px}
+.dfoot{font-size:15px;color:var(--muted);line-height:1.4}
+.cblk{display:flex;flex-direction:column;min-width:0}
+.cblk.grow{flex:1 1 0}
+.cblk.fix{flex:none}
+.cblk .lab{font-size:15px;color:var(--muted);margin:0 0 8px 6px;font-weight:500}
+.code{font-variant-ligatures:none;font-feature-settings:'liga' 0,'calt' 0;font-family:var(--mono);font-size:17px;line-height:1.6;background:var(--soft);border-radius:20px;padding:20px 26px;white-space:pre;color:var(--ink);margin:0;overflow:hidden}
+.code.wrap{white-space:normal;line-height:1.4;padding:18px 24px}
+.code.wrap .ln{white-space:pre-wrap;padding-left:2ch;text-indent:-2ch}
+.code.wrap .ln.gap{height:.6em}
+.code .k{color:#B8380A;font-weight:500}
+.code .m{color:var(--muted)}
+.aside{display:flex;flex-direction:column;gap:16px;width:300px;flex:none}
+.aside .pill{height:76px}
+
+/* 대화 */
+.chat{display:flex;flex-direction:column;gap:26px;width:100%;max-width:1000px}
+.bubble{border:2px solid var(--line);border-radius:28px;padding:20px 28px;font-size:25px;line-height:1.5;max-width:760px}
+.bubble.a{align-self:flex-end;background:var(--soft);border-color:var(--soft)}
+.bubble .lab{display:block;font-size:15px;color:var(--muted);margin-bottom:6px}
+
+/* 토큰 */
+.tok{display:flex;flex-direction:column;gap:30px;width:100%}
+.trow{display:flex;align-items:center;gap:14px}
+.ctx{display:flex;gap:6px;width:420px;flex:none;justify-content:flex-end}
+.ctx span{border:2px solid var(--line);border-radius:12px;padding:8px 10px;font-size:21px;white-space:pre;background:var(--slide)}
+.ctx span.new{background:var(--accent);border-color:var(--accent);font-weight:700}
+.llm{height:60px;padding:0 22px;align-items:center}
+.probs{display:flex;flex-direction:column;gap:6px}
+.bar{display:flex;align-items:center;gap:10px;font-size:19px}
+.bar .w{width:76px;text-align:right}
+.bar i{display:block;height:14px;background:var(--muted);border-radius:7px}
+.bar.pick .w{font-weight:700}
+.bar.pick i{background:var(--accent)}
+.bar .p{font-family:var(--mono);font-size:15px;color:var(--muted)}
+.tfoot{font-size:15px;color:var(--muted);align-self:flex-end}
+
+/* 층 */
+.layers{display:flex;align-items:stretch;height:240px}
+.layers .center{width:200px;flex:none;border-radius:44px;justify-content:center;padding:0 28px}
+.layers .center .t{font-size:28px}
+.layers .arrows{display:flex;flex-direction:column;justify-content:center;gap:40px;flex:0 0 80px}
+.layers .arrows .arr{height:90px}
+.lrows{display:flex;flex-direction:column;justify-content:center;gap:40px}
+.lrow{display:flex;align-items:center;gap:16px;height:90px}
+.llab{width:110px;display:flex;flex-direction:column;gap:2px}
+.llab b{font-size:32px;line-height:1}
+.llab span{font-size:15px;color:var(--muted)}
+.lrow .pill{height:72px;width:160px;align-items:center;padding:0 12px}
+.lrow .pill .t{font-size:20px;font-weight:500}
+
+/* 수식 */
+.eq{display:flex;flex-direction:column;align-items:center;gap:34px}
+.eqrow{display:flex;align-items:center;gap:16px}
+.eqrow .pill{height:72px;align-items:center}
+.eqrow .op{font-size:34px;font-weight:500;color:var(--muted)}
+.eqrow .big{height:96px;border-radius:48px;padding:0 44px}
+.eqrow .big .t{font-size:34px}
+.eqrow .dim{opacity:.38}
+.eqrow .pill.dim{border-style:dashed}
+.eqex{display:flex;gap:24px}
+.eqex .pill{height:82px;width:470px}
+.eqex .pill.alt{border-style:dashed}
+
+/* 캔버스 다이어그램 */
+.cv{position:relative;width:1120px;flex:none}
+.floatlg{position:absolute;right:80px;bottom:26px}
+.ctext.lgd{font-size:13px;color:var(--muted);display:flex;align-items:center;gap:8px;white-space:nowrap}
+.ctext.lgd::before{content:'';width:28px;border-top:2px dashed var(--line)}
+.cvs{position:absolute;left:0;top:0;overflow:visible}
+.cvs path,.cvs line{fill:none;stroke:var(--line);stroke-width:2}
+.cvs .dash{stroke-dasharray:7 6}
+.cvs .el{font:500 14px var(--font);fill:var(--muted);stroke:var(--slide);stroke-width:6px;paint-order:stroke;text-anchor:middle}
+.cvs .track{fill:none;stroke:var(--line);stroke-width:2}
+.cvs .lh{fill:var(--line);stroke:none}
+.cbox{position:absolute;border:2px solid var(--line);border-radius:24px}
+.cbox span{position:absolute;left:16px;top:8px;font-size:14px;color:var(--muted);font-weight:500;white-space:nowrap}
+.cbox.sub{border-style:dashed;border-radius:18px}
+.cbox.sm{border-radius:14px}
+.cbox.sm span{left:10px;top:3px;font-size:12px}
+.cnode{position:absolute;padding:0 12px;align-items:center;text-align:center;min-height:0}
+.cnode .t{font-size:15px;font-weight:600}
+.cnode .c{font-size:13px}
+.cnode.big .t{font-size:24px;font-weight:700}
+.cnode.big .c{font-size:15px}
+.cnode.mid .t{font-size:18px}
+.cnode.hk{gap:0;padding:0 8px}
+.cnode.hk .t{font-size:16px;font-weight:700}
+.cnode.hk .c{font-size:12px;white-space:nowrap}
+.cnode.sm{padding:0 4px;gap:0}
+.cnode.sm .t{font-size:12px;font-weight:500;white-space:nowrap;line-height:1.15}
+.cnode.rc{border-radius:6px}
+.cnode.ov{border-radius:50%}
+.cnode.db{border-radius:50%/24%}
+.cnode.dia{border:none;background:none}
+/* 여러 갈래가 모이는 종료 띠: 단계와 구별되게 테두리 없이 채움 */
+.cnode.rail{background:var(--soft);border-color:var(--soft)}
+.cnode.rail .t{font-weight:700}
+.cnode.dia::before,.cnode.dia::after{content:'';position:absolute;clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%)}
+.cnode.dia::before{inset:0;background:var(--line)}
+.cnode.dia{background:none !important}
+.cnode.dia::after{inset:3px 4px;background:var(--fill,var(--slide))}
+.cnode.dia .t{position:relative;z-index:1}
+.ctext{position:absolute;white-space:nowrap}
+.ctext.ct{font-size:22px;font-weight:700}
+.ctext.cc{font-size:15px;color:var(--muted)}
+.ap{position:absolute;transform:translate(-50%,-50%);min-height:72px;align-items:center;text-align:center;padding:9px 20px}
+.ap .t{font-size:22px;font-weight:700;white-space:nowrap}
+.ap.hk{width:126px;min-height:0;height:52px;padding:0 10px;gap:0;z-index:1}
+.ap.hk .t{font-size:16px}
+.ap.hk .c{font-size:13px;white-space:nowrap}
+.lp{position:relative;width:1120px;flex:none}
+
+/* 시퀀스 */
+.sq{position:relative;width:900px;flex:none}
+.sq .head{position:absolute;top:0;width:220px;height:48px;align-items:center;transform:translateX(-50%)}
+.sq .head .t{font-size:19px;font-weight:700}
+.sq .ml{font:500 15px var(--mono);fill:var(--ink);text-anchor:middle;stroke:var(--slide);stroke-width:6px;paint-order:stroke}
+.sq .ml .md{font-family:var(--font);fill:var(--muted)}
+.sq .life{stroke:var(--muted);stroke-dasharray:4 5;stroke-width:1.5}
+.sq .ret{stroke-dasharray:7 6}
+.sq line.key{stroke:var(--accent);stroke-width:2.5}
+.sq .ml.key{fill:var(--accent);font-weight:700}
+.sq .ml.key .md{fill:var(--ink);font-weight:500}
+
+/* Transformer */
+.attn{display:flex;align-items:center;gap:44px;width:100%}
+.stk{display:flex;flex-direction:column;align-items:stretch;width:330px;flex:none;position:relative}
+.blk{border:2px solid var(--line);border-radius:14px;height:50px;display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:500;background:var(--slide);text-align:center;padding:0 10px}
+.blk.key{background:var(--accent);border-color:var(--accent);font-weight:700}
+.conn{height:14px;width:2px;background:var(--line);align-self:center}
+.layer{position:relative;display:flex;flex-direction:column;align-items:stretch}
+.pair{display:flex;gap:20px}
+.col2{flex:1;display:flex;flex-direction:column}
+.blk.pe{font-size:15px;line-height:1.15}
+.rep{position:absolute;right:-56px;top:0;bottom:0;width:22px;border:2px solid var(--muted);border-left:none;border-radius:0 10px 10px 0}
+.rep span{position:absolute;left:30px;top:50%;transform:translateY(-50%);font-size:16px;color:var(--muted);white-space:nowrap}
+.callouts{flex:1;display:flex;flex-direction:column;gap:16px;padding-left:96px}
+.co .t{font-size:21px;font-weight:700}
+.co .c{font-size:16px;color:var(--muted);line-height:1.4}
+.cfoot{font-size:15px;color:var(--muted);border-top:1.5px solid var(--muted);padding-top:10px;margin-top:6px}
+.agrid{display:grid;grid-template-columns:repeat(8,18px);gap:3px}
+.agrid i{width:18px;height:18px;border:1.5px solid var(--muted);border-radius:3px}
+.agrid i.f{background:var(--ink);border-color:var(--ink)}
+.gcap{font-size:15px;color:var(--muted);margin-top:10px;text-align:center}
+
+/* Context window 막대 */
+.cwin{display:flex;flex-direction:column;align-items:center;gap:20px;width:100%}
+.clg{display:flex;gap:20px;flex-wrap:wrap;justify-content:center;font-size:15px;color:var(--muted)}
+.clg span{display:flex;align-items:center;gap:8px}
+.clg .cs{position:static;display:inline-block;width:24px;height:14px}
+.crows{position:relative;display:flex;flex-direction:column;gap:18px;padding-top:32px}
+.crow{display:flex;align-items:center;gap:16px}
+.clab{width:60px;flex:none;font-size:18px;font-weight:700;text-align:right}
+.cbar{position:relative;height:44px;flex:none}
+.cs{position:absolute;top:0;height:100%}
+.cs.sys{background:#55554F}
+.cs.doc{background:#A8A8A2}
+.cs.hist{background:#D2D2CC}
+.cs.think{background:repeating-linear-gradient(45deg,#D2D2CC 0 6px,#EDEDEA 6px 12px);box-shadow:inset 0 0 0 1.5px #A8A8A2}
+.cs.out{background:#FFFFFF;box-shadow:inset 0 0 0 2px var(--line)}
+.cs.over{background:var(--accent)}
+.cover{position:absolute;top:50%;transform:translateY(-50%);font-size:17px;font-weight:700;color:#B8380A;white-space:nowrap}
+.climit{position:absolute;top:0;bottom:-10px;left:calc(76px + var(--lx));border-left:2px dashed var(--line)}
+.climit span{position:absolute;top:2px;left:10px;font-size:15px;font-weight:500;white-space:nowrap}
+.ceq{font-size:19px;color:var(--body)}
+.cgen{position:relative;display:flex;flex-direction:column;align-items:center}
+.grow{display:flex;align-items:center}
+.gseq{display:flex;gap:6px}
+.gseq span,.gnext{border:2px solid #D2D2CC;background:#D2D2CC;border-radius:10px;padding:5px 9px;font-size:18px;white-space:pre}
+.gseq span.o{background:#FFFFFF;border-color:var(--line)}
+.gnext{background:var(--accent);border-color:var(--accent);font-weight:700}
+.gllm{height:48px;padding:0 20px}
+.gback{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
+.gloop{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
+.gcap{margin-top:26px;font-size:15px;color:var(--muted)}
+.ceq .k{color:#B8380A;font-weight:700}
+
+/* 곡선 */
+.curve{display:flex;align-items:center;gap:56px;width:100%}
+.curve svg text{font-family:var(--font)}
+.cside{flex:1;display:flex;flex-direction:column;gap:14px}
+.cside h3{margin:0 0 4px;font-size:26px}
+.cside div{font-size:19px;line-height:1.45;padding-left:18px;position:relative}
+.cside div::before{content:"";position:absolute;left:0;top:12px;width:8px;height:2px;background:var(--line)}
+
+/* 제목, 목차 */
+.title-slide{padding:72px 80px;justify-content:space-between}
+.title-slide .kicker,.title-slide .by{font-size:17px;font-weight:500;color:var(--muted)}
+.title-slide .tl{display:flex;flex-direction:column;gap:24px}
+.title-slide .bar{width:120px;height:4px;margin-bottom:12px;background:var(--accent)}
+.title-slide h1{margin:0;font-size:84px;line-height:1.12;font-weight:700;letter-spacing:-.03em}
+.title-slide .sub{font-size:24px;color:var(--muted)}
+.toc{display:grid;grid-template-columns:1fr 1fr;gap:56px;width:100%;align-self:center}
+.toc a{display:flex;justify-content:space-between;align-items:baseline;gap:16px;padding:9px 2px;border-top:2px solid var(--line);color:var(--ink);text-decoration:none;font-size:22px;font-weight:500;cursor:pointer}
+.toc a:last-child{border-bottom:2px solid var(--line)}
+.toc a span:last-child{font-size:16px;color:var(--muted);font-family:var(--mono)}
+.toc a:hover span:first-child{color:#B8380A}
+
+/* 조작 */
+#hud{position:fixed;right:14px;bottom:12px;display:flex;align-items:center;gap:6px;font-size:13px;color:#3A3A36;z-index:5}
+#hud button{font:inherit;border:1px solid #8E8F92;background:#E4E4E1;border-radius:8px;padding:4px 10px;cursor:pointer;color:#1A1A18;min-width:34px;min-height:30px}
+#hud button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#hud button[aria-pressed="true"]{background:#F6CDB9;border-color:var(--accent)}
+/* 리허설 모드: 장마다 30초 줄어드는 아래 선, 오른쪽에 남긴 · 넘긴 시간 게이지 */
+#rh{position:fixed;left:50%;top:50%;width:1280px;height:720px;margin:-360px 0 0 -640px;transform:scale(var(--s));pointer-events:none;z-index:4;display:none}
+#rh.on{display:block}
+#rh .line{position:absolute;left:0;bottom:0;height:3px;width:100%;background:var(--accent);opacity:.55;transform-origin:left center}
+#rhb{position:fixed;right:0;top:0;bottom:0;width:3px;pointer-events:none;z-index:4;display:none}
+#rhb i{position:absolute;left:0;right:0}
+#rhb .pos{bottom:50%;background:var(--accent);opacity:.45}
+#rhb .neg{top:50%;background:var(--accent);opacity:.45}
+#rhv{position:fixed;right:8px;bottom:48px;font:500 11px var(--mono);color:#8E8F92;pointer-events:none;z-index:4;display:none}
+body.rh #rhb,body.rh #rhv{display:block}
+/* 펜: 슬라이드와 같은 자리에 얹는 그리기 층. 장마다 따로 남음 */
+#ink{position:fixed;left:50%;top:50%;width:1280px;height:720px;margin:-360px 0 0 -640px;transform:scale(var(--s));z-index:3;pointer-events:none}
+body.pen #ink{pointer-events:auto;cursor:crosshair;touch-action:none}
+#cnt{min-width:58px;text-align:center;font-family:var(--mono)}
+#list{position:fixed;inset:0;background:rgba(26,26,24,.55);display:none;align-items:center;justify-content:center;z-index:10}
+#list.open{display:flex}
+#list .box{background:var(--slide);border-radius:16px;padding:20px 24px;width:min(860px,94vw);max-height:86vh;overflow:auto;columns:2;column-gap:28px}
+#list button{display:flex;gap:10px;width:100%;text-align:left;font:inherit;font-size:14px;background:none;border:none;padding:5px 4px;cursor:pointer;color:var(--ink);break-inside:avoid}
+#list button span{font-family:var(--mono);color:var(--muted);min-width:24px}
+#list button:hover{background:var(--soft)}
+
+/* ---------- 이 발표용: 범주 띠, 단계 카드, 프롬프트 변화 ---------- */
+.catwrap{display:flex;flex-direction:column;align-items:stretch;width:100%;gap:40px}
+.cstrip{display:flex;align-items:center;width:100%}
+.cstrip span{font-size:14px;font-weight:500;border:1.5px solid var(--muted);border-radius:999px;padding:4px 12px;color:var(--muted);white-space:nowrap;background:var(--slide)}
+.cstrip span.on{background:var(--ink);border-color:var(--ink);color:var(--slide);font-weight:700}
+.cstrip i{flex:1;min-width:6px;border-top:1.5px solid var(--muted)}
+.steps{display:flex;align-items:flex-start;justify-content:center;width:100%;--ch:150px}
+.stp{display:flex;flex-direction:column;align-items:center;flex:none}
+.scard{width:100%;height:var(--ch);border:2px solid var(--line);border-radius:24px;padding:16px 18px;display:flex;flex-direction:column;justify-content:center;gap:6px;background:var(--slide)}
+.scard .n{font:500 14px var(--mono);color:var(--muted)}
+.scard .t{font:500 17px/1.3 var(--mono);color:var(--ink)}
+.scard .t.pl{font:700 21px/1.25 var(--font)}
+.scard .c{font-size:18px;color:var(--muted);line-height:1.3}
+.scard.key{background:var(--accent);border-color:var(--accent)}
+.scard.key .n,.scard.key .c{color:#2B1A12}
+.scard.dim{border-style:dashed}
+.scard.out{border-radius:999px;background:var(--soft);border-color:var(--soft);align-items:center;text-align:center}
+.scard.end{border-radius:999px;align-items:center;text-align:center}
+.steps .link{width:46px;flex:none;height:var(--ch)}
+.hooks{display:flex;flex-direction:column;align-items:center}
+.hooks .vl{height:18px;border-left:1.5px dashed var(--muted)}
+.hook{font:500 14px var(--mono);border:1.5px dashed var(--muted);border-radius:999px;padding:3px 12px;color:var(--body);white-space:nowrap}
+.subs{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;margin-top:14px}
+.subs span{font-size:14px;border:1.5px solid var(--muted);border-radius:999px;padding:2px 10px;color:var(--body)}
+.catfoot{font-size:15px;color:var(--muted);text-align:center}
+
+/* 프롬프트 변화: 왼쪽 입력 → 함수 → 오른쪽 출력, 위에서 더해지는 내용 */
+.pd{display:grid;grid-template-columns:minmax(0,1fr) 280px minmax(0,1fr);align-items:center;width:100%}
+.pd .pb{width:100%}
+.pd .pb .code{min-height:120px}
+.pd .mid{align-self:stretch;display:grid;grid-template-rows:1fr auto 1fr}
+.pd .top{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding:0 8px}
+.pd .row{display:flex;align-items:center}
+.pd .row .arr{flex:1;min-width:12px}
+.pd .fn{flex:none;max-width:240px;border:2px solid var(--line);border-radius:22px;padding:8px 14px;text-align:center;background:var(--slide)}
+.pd .fn .n{font:500 12px var(--mono);color:var(--muted)}
+.pd .fn .t{font:500 16px/1.3 var(--mono)}
+.pd .fn .c{font-size:14px;color:var(--muted);margin-top:2px}
+.addbox{border:2px solid var(--accent);border-radius:16px;padding:9px 13px;font:13px/1.45 var(--mono);background:var(--slide);max-width:264px;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink)}
+.addbox .lab{display:block;font:700 13px var(--font);color:#B8380A;margin-bottom:3px}
+.varr.acc b{border-left-color:var(--accent)}
+.varr.acc i{border-top-color:var(--accent)}
+.code.wrap .ln.add{background:#F7D3C2;border-radius:4px;margin:0 -10px;padding-left:calc(2ch + 10px);padding-right:10px}
+.code.wrap .ln.add .k{color:#B8380A;font-weight:700}
+.cvs .sel{stroke:var(--accent)}
+/* 흐름 제어 카드: 흐름 제어 장의 A·B·C 마름모와 같은 표식. 요청을 바꾸지 않고 흐름만 가르므로 이중선 */
+.scard.ctl{border:4px double var(--line)}
+.scard .n{display:flex;align-items:center;gap:8px}
+.dg{width:20px;height:20px;transform:rotate(45deg);background:var(--accent);display:inline-flex;align-items:center;justify-content:center;flex:none;margin:2px 2px}
+.dg b{transform:rotate(-45deg);font:700 11px var(--font);color:#2B1A12}
+.catfoot .fdg{color:var(--accent)}
+/* 흐름 제어 카드 아래의 갈림길: 조건 → 결과 */
+.brs{display:flex;flex-direction:column;align-items:center}
+.brs .vl{height:14px;border-left:1.5px solid var(--line)}
+.brs .bl{display:flex;flex-direction:column;gap:5px;border:1.5px solid var(--line);border-radius:14px;padding:8px 12px;background:var(--slide)}
+.brs .br{display:flex;align-items:baseline;gap:6px;font-size:16px;white-space:nowrap;line-height:1.3}
+.brs .bc{color:var(--muted)}
+.brs .br i{font-style:normal;color:var(--accent);font-weight:700}
+.brs .bo{color:var(--ink);font-weight:500}
+/* 예시 장 제목 옆: 옵션(점선) / 기본 동작의 특정 상황(실선) */
+.sh h2 .opt{display:inline-flex;align-items:center;gap:8px;vertical-align:middle;margin-left:18px;font:500 17px var(--font);letter-spacing:0;color:var(--body);border:1.5px dashed var(--muted);border-radius:999px;padding:4px 14px;position:relative;top:-4px}
+.sh h2 .opt b{font-weight:700;color:#B8380A}
+.sh h2 .opt.on{border-style:solid}
+.sh h2 .opt.on b{color:var(--ink)}
+/* 화이트보드 장: 보드 요소를 같은 좌표로 그리고, 보기 창 안에서 옮기고 확대 */
+.wb{position:relative;touch-action:none;width:100%;height:100%;border:1.5px solid var(--line);border-radius:18px;overflow:hidden;background:#F6F6F3}
+.wbv{position:absolute;inset:0;overflow:hidden;cursor:grab;touch-action:none;
+  background-image:radial-gradient(#D4D4CE 1px,transparent 1px);background-size:22px 22px}
+.wbv.grab{cursor:grabbing}
+.wbw{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform}
+.wbe{position:absolute;box-sizing:border-box;color:var(--ink);line-height:1.4;user-select:none}
+.wbt{line-height:1.35}
+.wbs{display:flex;align-items:center;padding:8px 12px;overflow:hidden}
+.wbs .tx{position:relative;width:100%}
+.wbs.dia{padding:10px 22%}
+.wbd{position:absolute;inset:0;width:100%;height:100%}
+.wbe code{font:0.92em var(--mono);background:rgba(0,0,0,.06);border-radius:4px;padding:0 3px}
+.wbe .li{display:flex;gap:6px;text-align:left}
+.wbe .li>span{flex:none}
+.wbk{border:1.5px solid #BDBDB6;border-radius:6px}
+.wbk>span{position:absolute;left:0;top:-28px;font-size:16px;font-weight:600;color:var(--muted);white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.wba{position:absolute;overflow:visible;pointer-events:none}
+.wbl{position:absolute;transform:translate(-50%,-50%);font-size:13px;font-weight:600;background:#F6F6F3;padding:1px 6px;border-radius:6px;white-space:nowrap}
+.wbc{position:absolute;right:14px;bottom:14px;display:flex;align-items:center;gap:4px;background:var(--slide);border:1.5px solid var(--line);border-radius:999px;padding:4px}
+.wbc button{font:600 15px var(--font);border:0;background:none;color:var(--ink);min-width:30px;height:28px;border-radius:999px;cursor:pointer;padding:0 8px}
+.wbc button:hover{background:var(--soft)}
+.wbz{font:500 13px var(--mono);color:var(--muted);min-width:44px;text-align:center}
+.body:has(.wb){align-items:stretch}
+.wbh{position:absolute;left:14px;bottom:14px;font-size:13px;color:var(--muted);background:var(--slide);border:1.5px solid var(--soft);border-radius:999px;padding:6px 12px;pointer-events:none}
+.slide:has(.wb) .body{padding-bottom:0}
+/* 작은 표: 열이 많은 장 */
+.jt.small th,.jt.small td{font-size:16px;line-height:1.4}
+.jt.small .rh{width:auto;font-size:17px}
+.jt.small tr:first-child th{font-size:15px}
+/* 번외 · 모델별 템플릿 비교 표 */
+.tg{display:grid;gap:6px 12px;width:100%;align-items:stretch}
+.tg .th{font-size:17px;font-weight:700;padding:0 4px}
+.tg .rh{display:flex;flex-direction:column;justify-content:center;gap:3px}
+.tg .rh b{font-size:18px}
+.tg .rh span{font-size:14px;color:var(--muted);line-height:1.35}
+.tg .code.wrap{font-size:var(--fs);border-radius:12px;padding:6px 12px;line-height:1.4}
+/* 코드 글꼴(JetBrains Mono)의 합자를 모두 끔: <| 가 삼각형으로 붙지 않게. font 단축 속성이 합자 설정을 초기화하므로 !important */
+*{font-variant-ligatures:none!important;font-feature-settings:'liga' 0,'calt' 0!important}
+/* 범주 띠의 되돌림 화살표 */
+.cstrip{position:relative}
+.sback{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
+
+@media print{
+  html,body{overflow:visible;height:auto;background:#fff}
+  #stage{position:static}
+  .slide{position:relative;left:auto;top:auto;margin:0;transform:none;visibility:visible;break-after:page;page-break-after:always}
+  #hud,#list,#rh,#rhb,#rhv,#ink{display:none!important}
+  .wbh,.wbc{display:none!important}
+  @page{size:1280px 720px;margin:0}
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1A1A18"/></marker>
+    <marker id="ahs" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1A1A18"/></marker>
+    <marker id="ahk" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#F0591E"/></marker>
+  </defs>
+</svg>
+<main id="stage" aria-live="polite"></main>
+<nav id="hud" aria-label="슬라이드 이동">
+  <button id="prev" type="button" aria-label="이전 슬라이드">‹</button>
+  <span id="cnt"></span>
+  <button id="next" type="button" aria-label="다음 슬라이드">›</button>
+  <button id="openList" type="button">목록</button>
+  <button id="pen" type="button" aria-pressed="false" title="펜 (P) · 지우기 (C)">펜</button>
+  <button id="inkClear" type="button" title="이 장의 그림 지우기 (C)">지우기</button>
+  <button id="rehearse" type="button" aria-pressed="false" title="리허설 모드 (R)">리허설</button>
+</nav>
+<canvas id="ink" width="1280" height="720" aria-hidden="true"></canvas>
+<div id="rh" aria-hidden="true"><div class="line"></div></div>
+<div id="rhb" aria-hidden="true"><i class="pos"></i><i class="neg"></i></div>
+<div id="rhv" aria-hidden="true"></div>
+<div id="list" role="dialog" aria-label="슬라이드 목록"><div class="box"></div></div>
+<noscript>이 슬라이드는 JavaScript가 필요합니다.</noscript>
+<script>
+/* 슬라이드 내용. 프롬프트는 google-adk 1.26.0에 mock 모델을 붙여 모델이 받은 요청을 기록한 값이고, 긴 영어 문장만 …로 줄였습니다.
+   줄 앞의 + 는 그 단계에서 더해지거나 바뀐 줄, ⟦ ⟧는 바뀐 낱말, ⟪ ⟫는 흐린 주석입니다. */
+const Q='서울 날씨 알려줘';
+const SYS1='  사용자 이름은 홍길동이다. 날씨는 반드시 도구로 확인한다.';
+const SYS2='  You are an agent. Your internal name is "weather_agent". The description about you is "날씨 질문 담당".';
+const SYS1s='  사용자 이름은 홍길동이다. …', SYS2s='  You are an agent. … "weather_agent" …';
+const TRs=['  You have a list of other agents to transfer to:','  Agent name: faq_agent','  Agent description: 자주 묻는 질문 담당','  … call `transfer_to_agent` function …','  **NOTE**: the only available agents for `transfer_to_agent` function are `faq_agent`.'];
+const plus = a => a.map(l=>'+'+l);
+const J = (...a) => a.flat().join('\n');
+
+const R6 = J('model: ⟪없음⟫','system_instruction: ⟪없음⟫','contents: []','tools: []','config: {}');
+const R7 = J('model: scripted-model','system_instruction: ⟪없음⟫','contents: []','tools: []','config: {} ⟪agent 설정 사본⟫');
+const R9 = J('model: scripted-model','system_instruction:',SYS1,'contents: []','tools: []','config: {}');
+const R10 = J('model: scripted-model','system_instruction:',SYS1,SYS2,'contents: []','tools: []','config: {}');
+const R12 = J('model: scripted-model','system_instruction:',SYS1s,SYS2s,'contents:','  [0] user: '+Q,'tools: []','config: {}');
+const R14 = J('model: scripted-model','system_instruction:',SYS1s,SYS2s,TRs,'contents:','  [0] user: '+Q,'tools: transfer_to_agent','config: {}');
+const R16 = J('model: scripted-model','system_instruction:',SYS1s,SYS2s,'  You have a list of other agents … faq_agent …','contents:','  [0] user: '+Q,'tools: transfer_to_agent, get_weather(city)','config: {}');
+const EV0 = J('session.events:','  [0] user: '+Q);
+const EV1 = J(EV0,'  [1] weather_agent: function_call get_weather(city="서울")');
+
+const EVT2 = ['[0] user: 서울 날씨 알려줘','[1] weather_agent: function_call get_weather','[2] weather_agent: function_response','[3] weather_agent: 서울은 맑고 21도입니다.','[4] user: 부산은?'];
+
+const S = [
+{type:'title', kicker:'Google ADK', title:'ADK 프롬프트 파이프라인', sub:'한 턴에서 모델 요청이 만들어지는 과정', by:'google-adk 1.26.0 · 2026-12-03'},
+{type:'toc', title:'목차', items:[['도입'],['턴 진입'],['에이전트 기동'],['요청 골격'],['지침'],['대화 이력'],['도구'],['모델 호출'],['번외 · 채팅 템플릿'],['응답 처리'],['전환 · 반복'],['흐름 제어'],['정리']]},
+
+/* ---------- 도입 ---------- */
+{sec:'도입', title:'예시 구성', type:'code', fs:18, label:'agent.py',
+  code:'weather_agent = ⟦LlmAgent⟧(\n    name="weather_agent",\n    description="날씨 질문 담당",\n    instruction="사용자 이름은 {user_name}이다. 날씨는 반드시 도구로 확인한다.",\n    tools=[get_weather],\n    sub_agents=[faq_agent],\n)\n\n⟪# session.state = {"user_name": "홍길동"}⟫\n⟪# 입력: "서울 날씨 알려줘"⟫',
+  aside:[{t:'faq_agent', c:'서브에이전트'},{t:'get_weather', c:'도구'},{t:'mock 모델', c:'받은 요청 기록'}],
+  note:'날씨 에이전트 하나와 서브에이전트 하나로 한 턴을 따라감'},
+{sec:'도입', title:'한 턴의 흐름', type:'canvas', h:330,
+  boxes:[{id:'bx',x:238,y:74,w:514,h:128,label:'요청 조립 · 호출마다'}],
+  nodes:[{id:'st',x:0,y:250,w:108,h:48,t:'턴 시작'},
+    {id:'c1',x:0,y:110,w:108,h:64,t:'턴 진입',c:'01–04'},{id:'c2',x:126,y:110,w:108,h:64,t:'기동',c:'05'},
+    {id:'c3',x:252,y:110,w:108,h:64,t:'골격',c:'06–07'},{id:'c4',x:378,y:110,w:108,h:64,t:'지침',c:'09–10 · 13'},
+    {id:'c5',x:504,y:110,w:108,h:64,t:'이력',c:'11–12'},{id:'c6',x:630,y:110,w:108,h:64,t:'도구',c:'13–16'},
+    {id:'c7',x:756,y:110,w:108,h:64,t:'모델 호출',c:'18–19',key:1},{id:'c8',x:882,y:110,w:108,h:64,t:'응답 처리',c:'20–21'},
+    {id:'c9',x:1008,y:110,w:108,h:64,t:'전환 · 반복',c:'21–22'},{id:'en',x:1008,y:250,w:108,h:48,t:'턴 종료'}],
+  edges:[['st','t','c1','b'],['c1','r','c2','l'],['c2','r','c3','l'],['c3','r','c4','l'],['c4','r','c5','l'],['c5','r','c6','l'],['c6','r','c7','l'],['c7','r','c8','l'],['c8','r','c9','l'],
+    ['c9','t','bx','t',{label:'최종 응답이 아니면 다음 호출',out:48}],['c9','b','en','t']],
+  note:'모델을 부를 때마다 요청을 처음부터 다시 조립', src:'번호는 다이어그램의 단계 번호'},
+{sec:'도입', title:'LlmRequest 구성', type:'hub', lcap:'만드는 범주',
+  left:[{t:'골격'},{t:'지침'},{t:'이력'},{t:'도구'}],
+  center:{t:'LlmRequest', c:'모델에 보내는 요청'},
+  right:[{t:'model · config'},{t:'system_instruction'},{t:'contents'},{t:'tools'}],
+  note:'요청 조립 범주 넷이 LlmRequest의 네 칸을 하나씩 채움'},
+
+/* ---------- ① 턴 진입 ---------- */
+{sec:'턴 진입', title:'턴 진입', type:'cat', cat:0, cards:[
+  {n:'01',t:'Runner.run_async',c:'입력 수신'},
+  {n:'02',t:'Runner._handle_new_message',c:'입력 저장',hook:'on_user_message',key:1},
+  {n:'03',t:'Runner._find_agent_to_run',c:'에이전트 선택'},
+  {n:'04',t:'Runner._exec_with_plugin',c:'실행 시작',hook:'before_run'}],
+  note:'턴마다 한 번: 입력을 저장한 뒤 이번 턴의 에이전트를 고름'},
+{sec:'턴 진입', title:'02 입력 저장', type:'pdiff', fs:17,
+  fn:{n:'02',t:'Runner._handle_new_message'},
+  add:{lab:'new_message', code:'user: '+Q},
+  inLab:'세션', in:'session.events: []',
+  outLab:'세션', out:J('session.events:','+  [0] user: '+Q),
+  note:'입력은 세션 이벤트로 남고, 대화 이력은 모델을 부를 때마다 여기서 다시 만듦'},
+
+/* ---------- ② 에이전트 기동 ---------- */
+{sec:'에이전트 기동', title:'에이전트 기동', type:'cat', cat:1, cards:[
+  {n:'05',t:'BaseAgent.run_async',c:'에이전트 실행',hook:'before_agent'},
+  {n:'05',t:'LlmAgent._run_async_impl',c:'flow 선택'},
+  {n:'05',t:'AutoFlow.run_async',c:'LLM 루프',key:1}],
+  note:'Runner가 고른 에이전트를 직접 실행하고, flow가 모델 호출 루프를 돎'},
+
+/* ---------- ③ 요청 골격 ---------- */
+{sec:'요청 골격', title:'요청 골격', type:'cat', cat:2, cards:[
+  {n:'06',t:'BaseLlmFlow._run_one_step_async',c:'빈 요청',key:1},
+  {n:'06',t:'BaseLlmFlow._preprocess_async',c:'프로세서 실행'},
+  {n:'07',t:'_BasicLlmRequestProcessor',c:'모델 · 설정'},
+  {n:'08',t:'auth · request_confirmation',c:'재개 판단',ctl:'A',brs:[['확인 응답 옴','멈춘 도구 실행 후 계속'],['아니면','통과']]},
+  {t:'LlmRequest',out:1}],
+  foot:'◆ 흐름 제어: ⟨흐름 제어⟩장에서 따로',
+  note:'모델을 부를 때마다 빈 LlmRequest를 만들고 프로세서를 차례로 돌림'},
+{sec:'요청 골격', title:'06 빈 요청', type:'pdiff', fs:17,
+  fn:{n:'06',t:'_run_one_step_async'},
+  inLab:'재료', in:J('agent: weather_agent','session.state:','  user_name: 홍길동',EV0),
+  outLab:'LlmRequest()', out:plus(R6.split('\n')).join('\n'),
+  note:'재료는 에이전트와 세션에 있고, 요청은 매번 빈 상태에서 시작'},
+{sec:'요청 골격', title:'07 모델 · 설정', type:'pdiff', fs:17,
+  fn:{n:'07',t:'_BasicLlmRequestProcessor'},
+  add:{lab:'agent', code:'model\ngenerate_content_config'},
+  inLab:'LlmRequest', in:R6,
+  outLab:'LlmRequest', out:J('+model: scripted-model','system_instruction: ⟪없음⟫','contents: []','tools: []','+config: {} ⟪agent 설정 사본⟫'),
+  note:'에이전트의 모델 이름과 생성 설정을 복사', src:'scripted-model은 실측용 mock 모델'},
+
+/* ---------- ④ 지침 ---------- */
+{sec:'지침', title:'지침', type:'cat', cat:3, cards:[
+  {n:'09',t:'_InstructionsLlmRequestProcessor',c:'지침 가공 · 조립',key:1,subs:['① global_instruction (폐기 예정)','② static_instruction','③ instruction']},
+  {n:'10',t:'_IdentityLlmRequestProcessor',c:'이름 · 설명'},
+  {n:'13',t:'_NlPlanningRequestProcessor',c:'계획 지침',dim:1},
+  {t:'system_instruction',out:1}],
+  foot:'점선: 설정했을 때만 동작 · 13은 실제로는 이력(12) 다음에 실행',
+  note:'여러 종류의 지침을 모아 system_instruction 하나로 이어 붙임'},
+{sec:'지침', title:'09 instruction 치환', type:'pdiff', fs:17,
+  fn:{n:'09',t:'_InstructionsLlmRequestProcessor'},
+  add:{lab:'instruction + state', code:'사용자 이름은 ⟦{user_name}⟧이다. …\nuser_name = 홍길동'},
+  inLab:'LlmRequest', in:R7.replace(' ⟪agent 설정 사본⟫',''),
+  outLab:'LlmRequest', out:J('model: scripted-model','system_instruction:','+  사용자 이름은 ⟦홍길동⟧이다. 날씨는 반드시 도구로 확인한다.','contents: []','tools: []','config: {}'),
+  note:'{user_name}이 세션 상태 값으로 바뀌어 system_instruction에 들어감'},
+{sec:'지침', title:'09 static_instruction', opt:'옵션 · static_instruction 설정 시', type:'pdiff', fs:16,
+  fn:{n:'09 → 12',t:'static이 있을 때'},
+  add:{lab:'static_instruction', code:'너는 친절한 날씨 비서다.'},
+  inLab:'static 없음', in:J('system_instruction:',SYS1,SYS2s,'contents:','  [0] user: '+Q),
+  outLab:'static 있음', out:J('system_instruction:','+  너는 친절한 날씨 비서다.',SYS2s,'contents:','+  [0] user: 사용자 이름은 홍길동이다. 날씨는 반드시 도구로 확인한다.','  [1] user: '+Q),
+  note:'instruction이 표식 없이 user 메시지로 내려가 사용자 입력과 나란히 놓임'},
+{sec:'지침', title:'10 identity', type:'pdiff', fs:17,
+  fn:{n:'10',t:'_IdentityLlmRequestProcessor'},
+  add:{lab:'agent', code:'name: weather_agent\ndescription: 날씨 질문 담당'},
+  inLab:'LlmRequest', in:R9,
+  outLab:'LlmRequest', out:J('model: scripted-model','system_instruction:',SYS1,'+'+SYS2,'contents: []','tools: []','config: {}'),
+  note:'에이전트 이름과 설명으로 만든 소개 문장이 지침 뒤에 붙음'},
+
+{sec:'지침', title:'13 계획 지침 · PlanReAct', opt:'옵션 · planner 설정 시 · 실행은 12 다음', type:'pdiff', fs:14,
+  fn:{n:'13',t:'_NlPlanningRequestProcessor'},
+  add:{lab:'planner', code:'PlanReActPlanner()'},
+  inLab:'LlmRequest', in:R12,
+  outLab:'LlmRequest', out:J('model: scripted-model','system_instruction:',SYS1s,SYS2s,'+  When answering the question, try','+  to leverage the available tools …','+  Follow this process … (1) plan','+  (2) tools and reasoning (3) one','+  final answer.','+  /*PLANNING*/ /*ACTION*/','+  /*REASONING*/ /*FINAL_ANSWER*/','+  Below are the requirements for','+  the planning …','+  ⟪reasoning · final answer ·⟫','+  ⟪tool code 요건도 같은 식⟫','contents:','  [0] user: '+Q,'tools: []','config: {}'),
+  note:'계획 · 행동 · 추론 · 최종 답의 형식을 정하는 약 3,000자가 지침 끝에 붙음: 응답에서는 계획 부분을 thought로 표시'},
+
+/* ---------- ⑤ 대화 이력 ---------- */
+{sec:'대화 이력', title:'대화 이력', type:'cat', cat:4, cards:[
+  {n:'11',t:'CompactionRequestProcessor',c:'이력 압축',dim:1},
+  {n:'12',t:'_ContentLlmRequestProcessor',c:'이력 구성',key:1},
+  {t:'contents',out:1}],
+  foot:'점선: 설정했을 때만 동작',
+  note:'세션 이벤트를 이번 에이전트가 볼 대화 이력으로 다시 구성함'},
+{sec:'대화 이력', title:'11 컴팩션 ① LLM 요약', opt:'옵션 · events_compaction_config 설정 시', type:'pdiff', fs:15,
+  fn:{n:'11',t:'LlmEventSummarizer',c:'토큰 임계를 넘으면'},
+  add:{lab:'App.events_compaction_config', code:'token_threshold: 1000\nevent_retention_size: 1'},
+  inLab:'session.events (2턴 첫 호출 전)', in:J(EVT2),
+  outLab:'요약 요청: 모델 호출이 하나 더', out:J('model: scripted-model','system_instruction: ⟪없음⟫','contents:','  [0] user: The following','    is a conversation history','    between a user and an AI','    agent. Please summarize …','    \\n\\n ⟪글자 그대로⟫','+    user: 서울 날씨 알려줘','+    weather_agent: 서울은','+      맑고 21도입니다.','tools: []'),
+  note:'토큰 수가 임계치를 넘으면 과거 이벤트가 요약됨: 최근 N개의 이벤트를 제외한 과거 이벤트 중 텍스트를 LLM 별도 호출을 통해 요약'},
+{sec:'대화 이력', title:'11 컴팩션 ② 요약문 저장', opt:'옵션 · events_compaction_config 설정 시', type:'pdiff', fs:15,
+  fn:{n:'11',t:'CompactionRequestProcessor',c:'세션에 이벤트 추가'},
+  add:{lab:'LLM 요약 결과', code:'사용자 홍길동이 서울 날씨를 물었고, 도구로 확인해 맑음 21도라고 답함.'},
+  inLab:'session.events', in:J(EVT2),
+  outLab:'session.events', out:J(EVT2,'+[5] user: ⟪compaction [0]–[3]⟫','+    사용자 홍길동이 서울 날씨를','+    물었고, 도구로 확인해 맑음','+    21도라고 답함.'),
+  note:'요약문이 compaction 이벤트로 session.events에 추가됨: 원래 이벤트 [0]–[3]은 지우지 않고 그대로 둠', src:'요약 문장은 mock 모델이 돌려준 값'},
+{sec:'대화 이력', title:'12 contents', type:'pdiff', fs:17,
+  fn:{n:'12',t:'_ContentLlmRequestProcessor'},
+  add:{lab:'session.events', code:'[0] user: '+Q},
+  inLab:'LlmRequest', in:J('model: scripted-model','system_instruction:',SYS1s,SYS2s,'contents: []','tools: []','config: {}'),
+  outLab:'LlmRequest', out:J('model: scripted-model','system_instruction:',SYS1s,SYS2s,'contents:','+  [0] user: '+Q,'tools: []','config: {}'),
+  note:'세션 이벤트가 contents로 옮겨짐: 저장한 입력이 여기서 처음 요청에 들어감\ncompaction 이벤트가 있으면 그 범위는 요약문 하나로 들어감'},
+{sec:'대화 이력', title:'12 다른 에이전트의 발화', opt:'기본 · 다른 에이전트가 말한 뒤', optOn:1, type:'pdiff', fs:14,
+  fn:{n:'12',t:'_ContentLlmRequestProcessor',c:'faq_agent 차례'},
+  add:{lab:'이번 에이전트', code:'faq_agent'},
+  inLab:'session.events', in:J('[0] user: 환불 규정이 뭐야?','[1] weather_agent: 환불 담당에게 넘길게요.','    function_call transfer_to_agent','[2] weather_agent: function_response'),
+  outLab:'contents', out:J('[0] user: 환불 규정이 뭐야?','+[1] user: For context:','+    [weather_agent] said: 환불 담당에게 넘길게요.','+    [weather_agent] called tool `transfer_to_agent` with parameters: {\'agent_name\': \'faq_agent\'}','+[2] user: For context:','+    [weather_agent] `transfer_to_agent` tool returned result: {\'result\': None}'),
+  note:'다른 에이전트의 발화와 도구 호출 이력을 user 메시지로 변환'},
+
+/* ---------- ⑥ 도구 ---------- */
+{sec:'도구', title:'도구', type:'cat', cat:5, cards:[
+  {n:'13',t:'출력 스키마',c:'설정할 때만',dim:1,plain:1},
+  {n:'14',t:'_AgentTransferLlmRequestProcessor',c:'전환 도구',key:1},
+  {n:'15',t:'_resolve_toolset_auth',c:'인증 요청 판단',ctl:'B',brs:[['인증 정보 없음','인증 요청 · 턴 종료'],['아니면','통과']]},
+  {n:'16',t:'_process_agent_tools',c:'도구 선언'},
+  {t:'tools',out:1}],
+  foot:'점선: 설정했을 때만 동작 · ◆ 흐름 제어: ⟨흐름 제어⟩장에서 따로',
+  note:'전환 도구와 에이전트 도구 목록을 함수 선언(schema)으로 넣음'},
+{sec:'도구', title:'13 출력 스키마와 도구', opt:'옵션 · output_schema와 tools 함께', type:'pdiff', fs:15,
+  fn:{n:'13',t:'_OutputSchemaRequestProcessor',c:'Vertex AI Gemini 2+가 아니면'},
+  add:{lab:'output_schema', code:'WeatherReport\n  city: str\n  summary: str'},
+  inLab:'LlmRequest', in:R12,
+  outLab:'LlmRequest', out:J('model: scripted-model','system_instruction:',SYS1s,SYS2s,'+  IMPORTANT: You have access to','+  other tools, but you must provide','+  your final response using the','+  set_model_response tool … always','+  call set_model_response with your','+  final answer in the specified','+  schema format.','contents:','  [0] user: '+Q,'+tools: set_model_response','config: {}'),
+  note:'스키마와 도구를 함께 못 쓰는 모델이면 최종 답을 set_model_response 호출로 받음: 이 문장은 14의 전환 안내보다 앞에 놓임'},
+{sec:'도구', title:'14 에이전트 전환 도구', type:'pdiff', fs:14,
+  fn:{n:'14',t:'_AgentTransferLlmRequestProcessor'},
+  add:{lab:'sub_agents', code:'faq_agent\n자주 묻는 질문 담당'},
+  inLab:'LlmRequest', in:R12,
+  outLab:'LlmRequest', out:J('model: scripted-model','system_instruction:',SYS1s,SYS2s,plus(TRs),'contents:','  [0] user: '+Q,'+tools: transfer_to_agent','config: {}'),
+  note:'넘길 수 있는 에이전트 목록과 넘기는 방법이 지침에, transfer_to_agent가 도구에 들어감'},
+{sec:'도구', title:'16 도구 선언', type:'pdiff', fs:15,
+  fn:{n:'16',t:'_process_agent_tools'},
+  add:{lab:'tools', code:'get_weather(city: str)\n"도시의 현재 날씨를 돌려준다."'},
+  inLab:'LlmRequest', in:R14.replace(TRs.join('\n'),'  You have a list of other agents … faq_agent …'),
+  outLab:'LlmRequest', out:R16.replace('tools: transfer_to_agent, get_weather(city)','+tools: transfer_to_agent, ⟦get_weather(city)⟧'),
+  note:'도구마다 process_llm_request를 불러 함수 선언을 더함'},
+
+/* ---------- ⑦ 모델 호출 ---------- */
+{sec:'모델 호출', title:'모델 호출', type:'cat', cat:6, cards:[
+  {n:'17',t:'_run_one_step_async',c:'멈춤 · 재개 판단',ctl:'C',brs:[['멈춰야 함','PAUSE · 턴 종료'],['마지막이 함수 호출','도구 실행 · 다음 반복'],['아니면','모델 호출로']]},
+  {n:'18',t:'BaseLlmFlow._call_llm_async',c:'라벨',hook:'before_model'},
+  {n:'19',t:'BaseLlm.generate_content_async',c:'API 호출',key:1,subs:['Gemini','Claude','LiteLlm','직접 구현']},
+  {t:'LlmResponse',out:1}],
+  foot:'◆ 흐름 제어: ⟨흐름 제어⟩장에서 따로',
+  note:'완성된 요청을 에이전트의 model 설정이 고른 구현이 API 형식으로 바꿔 보냄'},
+{sec:'모델 호출', title:'18 최근 대화만 남기기', opt:'옵션 · ContextFilterPlugin 설정 시', type:'pdiff', fs:15,
+  fn:{n:'18',t:'ContextFilterPlugin',c:'before_model 콜백'},
+  add:{lab:'App.plugins', code:'ContextFilterPlugin(\n  num_invocations_to_keep=1)'},
+  inLab:'llm_request.contents (2턴 첫 호출)', in:J('[0] user: 서울 날씨 알려줘','[1] model: function_call get_weather','[2] user: function_response','[3] model: 서울은 맑고 21도입니다.','[4] user: 부산은?'),
+  outLab:'모델에 가는 contents', out:J('[0] user: 부산은?','','⟪앞 턴 [0]–[3]은 이 요청에서만 빠짐⟫','⟪세션 이벤트 6개는 그대로⟫'),
+  note:'요약 없이 최근 N턴만 남기고 앞을 버림: LLM 호출이 없고, 세션 기록은 두고 이번 요청만 줄어듦', src:'도구 호출과 응답의 짝이 끊기지 않게 자르는 위치를 조정'},
+{sec:'모델 호출', title:'18 완성된 요청', type:'pdiff', fs:15,
+  fn:{n:'18',t:'_call_llm_async'},
+  add:{lab:'agent.name', code:'weather_agent'},
+  inLab:'LlmRequest', in:J('model: scripted-model','system_instruction:','  사용자 이름은 홍길동이다. … ⟪← 09⟫','  You are an agent. … ⟪← 10⟫','  You have a list of other agents … ⟪← 14⟫','contents:','  [0] user: '+Q+' ⟪← 12⟫','tools: transfer_to_agent ⟪← 14⟫, get_weather ⟪← 16⟫','config: {}'),
+  outLab:'모델이 받은 요청 (호출 1)', out:J('model: scripted-model','system_instruction:','  사용자 이름은 홍길동이다. …','  You are an agent. …','  You have a list of other agents …','contents:','  [0] user: '+Q,'tools: transfer_to_agent, get_weather','+config.labels: {adk_agent_name: weather_agent}'),
+  note:'에이전트 이름 라벨을 붙이면 요청이 완성됨: 이 요청이 그대로 모델에 감'},
+
+/* ---------- 번외 · 채팅 템플릿 ---------- */
+/* 값: ADK 1.26 LiteLlm(model="hosted_vllm/Qwen/Qwen3-8B" · ".../Qwen/Qwen3.5-9B" · ".../google/gemma-4-12B-it" · gpt-oss-20b)이 보낸 messages · tools를
+   가짜 서버에서 잡아 각 모델의 공식 chat template으로 렌더한 문자열. 모델 출력 글은 대본 값. ⟦ ⟧는 특수 토큰 */
+{sec:'번외 · 채팅 템플릿', title:'채팅 템플릿', type:'canvas', h:330,
+  boxes:[{id:'adk',x:0,y:0,w:210,h:330,label:'ADK'},{id:'srv',x:470,y:0,w:650,h:330,label:'모델 서버 · vLLM · Ollama 등'}],
+  nodes:[{id:'req',x:20,y:60,w:170,h:72,t:'LlmRequest',c:'18 완성된 요청',cls:'mid'},
+    {id:'api',x:250,y:60,w:180,h:72,t:'API 요청',c:'messages · tools',cls:'mid'},
+    {id:'tpl',x:490,y:60,w:190,h:72,t:'chat template',c:'구조 → 글',key:1,cls:'mid'},
+    {id:'str',x:710,y:60,w:190,h:72,t:'프롬프트 문자열',c:'특수 토큰 + 글',cls:'mid'},
+    {id:'mdl',x:930,y:140,w:170,h:72,t:'모델',c:'다음 토큰을 이어 씀',cls:'mid'},
+    {id:'out',x:710,y:220,w:190,h:72,t:'출력 문자열',c:'<tool_call> …',cls:'mid'},
+    {id:'par',x:490,y:220,w:190,h:72,t:'파서',c:'글 → 구조',key:1,cls:'mid'},
+    {id:'ap2',x:250,y:220,w:180,h:72,t:'API 응답',c:'content · tool_calls',cls:'mid'},
+    {id:'rsp',x:20,y:220,w:170,h:72,t:'LlmResponse',c:'20 응답 처리로',cls:'mid'}],
+  edges:[['req','r','api','l'],['api','r','tpl','l'],['tpl','r','str','l'],['str','r','mdl','t'],
+    ['mdl','b','out','r'],['out','l','par','r'],['par','l','ap2','r'],['ap2','l','rsp','r']],
+  note:'모델은 글만 받고 씀: 템플릿과 파서가 구조와 글 사이를 옮김',
+  src:'Gemini · Claude API는 이 과정이 서버 안에 있어 보이지 않음'},
+{sec:'번외 · 채팅 템플릿', title:'호출 1 → 프롬프트', opt:'예시 · Qwen3-8B · vLLM', type:'pdiff', fs:13,
+  fn:{t:'chat template',c:'서버에서 적용'},
+  add:{lab:'Qwen3 템플릿이 넣는 글', code:'<|im_start|> 역할 … <|im_end|>\n# Tools · <tools> 목록\n<tool_call> 형식 안내'},
+  inLab:'API 요청 (LiteLlm이 보냄)', in:J('messages:','  [0] system: 사용자 이름은 홍길동이다. …','      You are an agent. …','      You have a list of other agents …','  [1] user: '+Q,'tools:','  transfer_to_agent ⟪schema⟫','  get_weather ⟪schema⟫'),
+  outLab:'모델이 받는 프롬프트', out:J('+⟦<|im_start|>⟧system','사용자 이름은 홍길동이다. …','You are an agent. …','You have a list of other agents …','+# Tools','+You may call one or more functions … <tools>','+{"type": "function", … "transfer_to_agent" …}','+{"type": "function", … "get_weather" …}','+</tools>','+For each function call, return … <tool_call> …','+</tool_call>⟦<|im_end|>⟧','+⟦<|im_start|>⟧user',Q+'⟦<|im_end|>⟧','+⟦<|im_start|>⟧assistant'),
+  note:'역할은 특수 토큰으로 나뉘고, 도구 목록은 system 차례 안의 글이 됨',
+  src:'Qwen3-8B 공식 템플릿으로 렌더한 실제 값'},
+{sec:'번외 · 채팅 템플릿', title:'모델 출력 → 함수 호출', opt:'예시 · Qwen3-8B · vLLM', type:'pdiff', fs:15,
+  fn:{t:'tool call parser',c:'서버에서 적용'},
+  add:{lab:'vllm serve 옵션', code:'--enable-auto-tool-choice\n--tool-call-parser hermes'},
+  inLab:'모델이 이어 쓴 글', in:J('⟦<tool_call>⟧','{"name": "get_weather", "arguments": {"city": "서울"}}','⟦</tool_call>⟧⟦<|im_end|>⟧'),
+  outLab:'API 응답 → LlmResponse', out:J('API 응답 message:','  content: ⟪없음⟫','+  tool_calls: get_weather {"city": "서울"}','  finish_reason: tool_calls','','LlmResponse:','+  function_call get_weather(city="서울")'),
+  note:'모델은 함수 호출도 글로 씀: 서버의 파서가 꺼내 tool_calls 구조로 되돌림',
+  src:'서버가 못 꺼내면 LiteLlm이 본문 속 JSON을 한 번 더 찾음'},
+{sec:'번외 · 채팅 템플릿', title:'호출 2 → 프롬프트', opt:'예시 · Qwen3-8B · vLLM', type:'pdiff', fs:13,
+  fn:{t:'chat template',c:'서버에서 적용'},
+  inLab:'API 요청 (호출 2)', in:J('messages:','  [0] system: ⟪호출 1과 같음⟫','  [1] user: '+Q,'  [2] assistant: tool_calls','      get_weather {"city": "서울"}','  [3] tool: {"city": "서울", "weather": "맑음", "temp_c": 21}','tools: ⟪호출 1과 같음⟫'),
+  outLab:'모델이 받는 프롬프트 (호출 1에 더해진 줄)', out:J('⟪system 차례는 호출 1과 같음⟫','⟦<|im_start|>⟧user',Q+'⟦<|im_end|>⟧','+⟦<|im_start|>⟧assistant','+<tool_call>','+{"name": "get_weather", "arguments": {"city": "서울"}}','+</tool_call>⟦<|im_end|>⟧','+⟦<|im_start|>⟧user','+<tool_response>','+{"city": "서울", "weather": "맑음", "temp_c": 21}','+</tool_response>⟦<|im_end|>⟧','⟦<|im_start|>⟧assistant'),
+  note:'함수 호출과 도구 결과도 글로 들어감: 도구 결과는 user 차례 안의 <tool_response>'},
+{sec:'번외 · 채팅 템플릿', title:'모델마다 다른 템플릿', opt:'예시 · 공식 템플릿 렌더', type:'tplt', fs:12, hw:112,
+  cols:['Qwen3.5','Gemma 4','gpt-oss'],
+  rows:[{h:'지침', c:'system 메시지', cells:[
+      J('⟦<|im_start|>⟧system','⟪도구 목록⟫','사용자 이름은 홍길동이다. …⟦<|im_end|>⟧'),
+      J('⟦<|turn>⟧system','사용자 이름은 홍길동이다. …⟪도구 목록⟫⟦<turn|>⟧'),
+      J('⟦<|start|>⟧system⟦<|message|>⟧You are ChatGPT, … Reasoning: medium …⟦<|end|>⟧','⟦<|start|>⟧developer⟦<|message|>⟧# Instructions','사용자 이름은 홍길동이다. …⟪도구 목록⟫⟦<|end|>⟧')]},
+    {h:'도구 목록', c:'tools', cells:[
+      J('# Tools …','<tools>','{"type": "function", "function": {"name": "get_weather", …}}','</tools> ⟪호출 형식 안내⟫'),
+      J('⟦<|tool>⟧declaration:get_weather{description:⟦<|"|>⟧도시의 현재 날씨를 돌려준다.⟦<|"|>⟧,parameters:{properties:{city:{type:⟦<|"|>⟧STRING⟦<|"|>⟧}},…}}⟦<tool|>⟧'),
+      J('# Tools … namespace functions {','// 도시의 현재 날씨를 돌려준다.','type get_weather = (_: {','city: string,','}) => any;','} // namespace functions')]},
+    {h:'함수 호출', c:'assistant의 tool_calls', cells:[
+      J('<tool_call>','<function=get_weather>','<parameter=city>','서울','</parameter>','</function>','</tool_call>'),
+      J('⟦<|tool_call>⟧call:get_weather{city:⟦<|"|>⟧서울⟦<|"|>⟧}⟦<tool_call|>⟧'),
+      J('⟦<|start|>⟧assistant to=functions.get_weather⟦<|channel|>⟧commentary json⟦<|message|>⟧{"city": "서울"}⟦<|call|>⟧')]},
+    {h:'도구 결과', c:'tool 메시지', cells:[
+      J('⟦<|im_start|>⟧user','<tool_response>','{"city": "서울", …}','</tool_response>⟦<|im_end|>⟧'),
+      J('⟪model 차례 안, 호출 바로 뒤⟫','⟦<|tool_response>⟧response:get_weather{value:⟦<|"|>⟧{"city": "서울", …}⟦<|"|>⟧}⟦<tool_response|>⟧'),
+      J('⟦<|start|>⟧functions.get_weather to=assistant⟦<|channel|>⟧commentary⟦<|message|>⟧{…}⟦<|end|>⟧')]}],
+  note:'같은 요청도 모델마다 다른 글이 됨: 모델이 학습 때 본 형식을 따라야 해서',
+  src:'세 모델의 공식 템플릿으로 ADK 요청을 렌더한 값'},
+
+/* ---------- ⑧ 응답 처리 ---------- */
+{sec:'응답 처리', title:'응답 처리', type:'cat', cat:7, cards:[
+  {n:'20',t:'BaseLlmFlow._postprocess_async',c:'응답 저장',hook:'after_model',key:1},
+  {n:'21',t:'_postprocess_handle_function_calls_async',c:'도구 실행',hook:'before_tool · after_tool'},
+  {t:'session.events',out:1}],
+  note:'응답을 이벤트로 저장하고, 함수 호출이 있으면 도구를 실행해 결과도 저장'},
+{sec:'응답 처리', title:'20 모델 응답 저장', type:'pdiff', fs:18,
+  fn:{n:'20',t:'_postprocess_async'},
+  add:{lab:'LlmResponse', code:'function_call\nget_weather(city="서울")'},
+  inLab:'세션', in:EV0,
+  outLab:'세션', out:J(EV0,'+  [1] weather_agent: function_call get_weather(city="서울")'),
+  note:'모델의 응답은 바로 답이 되지 않고 세션 이벤트로 쌓임'},
+{sec:'응답 처리', title:'21 도구 실행', type:'pdiff', fs:17,
+  fn:{n:'21',t:'_postprocess_handle_function_calls_async'},
+  add:{lab:'get_weather("서울")', code:'{city: 서울, weather: 맑음, temp_c: 21}'},
+  inLab:'세션', in:EV1,
+  outLab:'세션', out:J(EV1,'+  [2] weather_agent: function_response {weather: 맑음, temp_c: 21}'),
+  note:'도구 결과도 이벤트로 쌓이고, 다음 호출의 대화 이력이 됨'},
+
+/* ---------- ⑨ 전환 · 반복 ---------- */
+{sec:'전환 · 반복', title:'전환 · 반복', type:'cat', cat:8, back:[8,2,'최종 응답이 아니면 06부터 다시'], cards:[
+  {n:'21',t:'transfer_to_agent',c:'대상 에이전트 실행'},
+  {n:'22',t:'BaseLlmFlow.run_async',c:'최종 응답이 아니면\n06부터 다시',key:1},
+  {t:'턴 종료',end:1,hook:'after_agent · after_run'}],
+  note:'도구를 실행했으면 요청을 다시 조립해 모델을 또 부르고, 최종 응답이면 턴을 끝냄'},
+{sec:'전환 · 반복', title:'21 에이전트 전환', type:'pdiff', fs:14,
+  fn:{n:'21',t:'transfer_to_agent',c:'faq_agent 실행'},
+  add:{lab:'function_call', code:'transfer_to_agent(\n  agent_name="faq_agent")'},
+  inLab:'weather_agent 요청', in:J('system_instruction:','  사용자 이름은 홍길동이다. …','  You are an agent. … "weather_agent" …','  … Agent name: faq_agent …','contents:','  [0] user: 환불 규정이 뭐야?','tools: transfer_to_agent, get_weather'),
+  outLab:'faq_agent 요청', out:J('system_instruction:','+  FAQ에 답한다.','+  You are an agent. … "faq_agent" …','+  … Agent name: weather_agent …','+  If neither you nor the other agents are best for the question, transfer to your parent agent weather_agent.','contents:','  [0] user: 환불 규정이 뭐야?','+  [1] user: For context: [weather_agent] said: …','+  [2] user: For context: … returned result: …','+tools: transfer_to_agent'),
+  note:'대상 에이전트의 지침과 도구로 요청을 처음부터 다시 조립'},
+{sec:'전환 · 반복', title:'22 호출 2', type:'pdiff', fs:15,
+  fn:{n:'22 → 06',t:'BaseLlmFlow.run_async',c:'다시 조립'},
+  add:{lab:'session.events', code:'[1] function_call\n[2] function_response'},
+  inLab:'호출 1 요청', in:J('system_instruction: ⟪호출 1과 같음⟫','contents:','  [0] user: '+Q,'tools: transfer_to_agent, get_weather'),
+  outLab:'호출 2 요청', out:J('system_instruction: ⟪호출 1과 같음⟫','contents:','  [0] user: '+Q,'+  [1] model: function_call get_weather(city="서울")','+  [2] user: function_response {weather: 맑음, temp_c: 21}','tools: transfer_to_agent, get_weather'),
+  note:'업데이트된 세션 이벤트로부터 다음 호출의 요청을 조립'},
+
+/* ---------- 흐름 제어 ---------- */
+{sec:'흐름 제어', title:'흐름 제어 위치', type:'canvas', h:470,
+  nodes:[
+    {id:'n1',x:0,y:110,w:96,h:52,t:'턴 진입'},{id:'dR',x:126,y:110,w:52,h:52,t:'',cls:'dia'},
+    {id:'n2',x:208,y:110,w:96,h:52,t:'기동'},{id:'dG',x:334,y:110,w:52,h:52,t:'',cls:'dia'},
+    {id:'n3',x:416,y:110,w:96,h:52,t:'골격'},{id:'dA',x:542,y:110,w:52,h:52,t:'A',cls:'dia',bg:'#F0591E'},
+    {id:'n4',x:624,y:110,w:96,h:52,t:'지침'},{id:'n5',x:740,y:110,w:96,h:52,t:'이력'},{id:'n6',x:856,y:110,w:96,h:52,t:'도구'},
+    {id:'dB',x:976,y:110,w:52,h:52,t:'B',cls:'dia',bg:'#F0591E'},{id:'dC',x:1052,y:110,w:52,h:52,t:'C',cls:'dia',bg:'#F0591E'},
+    {id:'eT',x:116,y:0,w:998,h:28,t:'턴 종료',cls:'rail'},
+    {id:'aD',x:448,y:40,w:224,h:32,t:'멈춘 도구 실행 · 결과 저장'},
+    {id:'dM',x:126,y:300,w:52,h:52,t:'',cls:'dia'},
+    {id:'n7',x:230,y:300,w:110,h:52,t:'모델 호출'},{id:'n8',x:400,y:300,w:110,h:52,t:'응답 저장'},
+    {id:'n9',x:570,y:300,w:110,h:52,t:'도구 실행'},{id:'n10',x:570,y:410,w:110,h:48,t:'다음 반복'}],
+  edges:[['n1','r','dR','l'],['dR','r','n2','l'],['n2','r','dG','l'],['dG','r','n3','l'],['n3','r','dA','l'],['dA','r','n4','l'],
+    ['n4','r','n5','l'],['n5','r','n6','l'],['n6','r','dB','l'],['dB','r','dC','l'],
+    ['dC','b','dM','t'],['dM','r','n7','l'],['n7','r','n8','l'],['n8','r','n9','l'],['n9','b','n10','t'],
+    ['dR','t','eT','b@0.036072',{label:'Content'}],['dG','t','eT','b@0.244489',{label:'Content'}],
+    ['dA','t','aD','b',{label:'확인 응답'}],['aD','r','n4','t',{label:'요청 조립 계속'}],
+    ['dB','t','eT','b@0.887776',{label:'인증 필요'}],['dC','t','eT','b@0.963928',{label:'PAUSE'}],
+    ['dC','r','n9','r',{label:'함수 호출',out:12}],
+    ['dM','b','n8','b',{label:'LlmResponse',out:40}]],
+  texts:[{x:112,y:176,t:'before_run',cls:'cc'},{x:314,y:176,t:'before_agent',cls:'cc'},
+    {x:20,y:316,t:'before_model',cls:'cc'}],
+  note:'판단 세 곳과 콜백 단락 세 곳: 턴을 끝내거나, 단계를 건너뛰거나, 다른 길로 보냄', src:'◆ 프레임워크 판단 · ◇ 콜백: 값을 돌려줄 때만 분기'},
+{sec:'흐름 제어', title:'흐름 제어 동작', type:'table', compact:1, small:1, hw:190, corner:'제어', cols:['위치','조건','다음 작업','사용 예시'], widths:['135px','228px','262px','auto'],
+  rows:[{h:'before_run', cells:['턴 진입 끝','콜백이 Content를 줌','에이전트 없이 턴 종료','앱 수준 차단: 점검 중, 사용량 초과 (플러그인)']},
+    {h:'before_agent', cells:['기동 시작','콜백이 Content를 줌','루트: 턴 종료\n하위: 그 에이전트만 건너뜀','관계없는 실행 에이전트 건너뛰기 (workflow_triage)']},
+    {h:'A · 08 재개', cells:['골격 뒤','인증 · 확인 응답이 옴','멈췄던 도구 실행 후 계속','큰 금액 환불 승인, OAuth 캘린더 로그인']},
+    {h:'B · 15 end_invocation', cells:['도구 처리 중','인증 정보가 없음','인증 요청 후 턴 종료','OAuth로 보호된 MCP 툴셋']},
+    {h:'C · 17 재개 판단', cells:['모델 호출 전','멈춰야 함\n마지막이 함수 호출','PAUSE → 턴 종료\n그 호출 실행 → 다음 반복','사람 승인을 기다리는 도구\n끊긴 호출을 invocation_id로 재개\n(재개 가능 앱만)']},
+    {h:'before_model', cells:['모델 호출 직전','콜백이 LlmResponse를 줌','모델 없이 응답 저장으로','금지어 차단, 응답 캐시, 녹화 응답 재생']}],
+  note:'콜백은 None이면 그대로 지나가고, 값을 돌려줄 때만 길을 바꿈'},
+
+
+
+/* ---------- 전체 지도: 화이트보드 ---------- */
+{sec:'정리', title:'전체 흐름 · 화이트보드', type:'board', board:'b126', nofoot:1},
+
+/* ---------- 정리 ---------- */
+{sec:'정리', title:'정리', type:'table', compact:1, corner:'', hw:220, cols:['범주','주요 동작'], widths:['300px','auto'],
+  rows:[{h:'턴마다 한 번', cells:['턴 진입 · 기동','입력을 세션 이벤트로 저장\n이번 턴의 에이전트를 골라 실행']},
+    {h:'호출마다 다시', cells:['골격 · 지침 · 이력 · 도구','빈 요청에 모델 · 설정을 넣고\nsystem_instruction → contents → tools 순으로 채움']},
+    {h:'주고받기', cells:['모델 호출 · 응답 처리','완성된 요청을 모델 API 형식으로 보냄\n응답을 이벤트로 저장하고, 함수 호출이면 도구 실행']},
+    {h:'다음 흐름', cells:['전환 · 반복 · 턴 종료','전환이면 대상 에이전트를 실행\n최종 응답이 아니면 06부터 다시, 맞으면 턴 종료']},
+    {h:'판단', cells:['흐름 제어 A · B · C','멈춘 도구 재개(A), 인증 요청(B), 멈춤(C)으로\n길을 바꾸거나 턴을 끝냄']}]}
+];
+
+
+/* ---------- 쪽 번호 ---------- */
+/* 섹션 이름(sec)이나 장 제목으로 쪽을 찾습니다. 본문에는 ⟨첫|끝⟩ 꼴로 적으면 그릴 때 "31–40"처럼 바뀝니다.
+   장을 더하거나 옮겨도 목차와 본문의 쪽 표시가 맞습니다. 못 찾으면 "?"로 둡니다 */
+const SECP={}, TITLEP={};
+S.forEach((s,i)=>{ const p=i+1; if(s.title && !TITLEP[s.title]) TITLEP[s.title]=p; if(s.sec){ const r=SECP[s.sec]||(SECP[s.sec]=[p,p]); r[1]=p; } });
+function pageSpan(a,b=a){
+  const x=SECP[a]?SECP[a][0]:TITLEP[a], y=SECP[b]?SECP[b][1]:TITLEP[b];
+  if(!x||!y){ console.warn('쪽 참조를 찾지 못함:', a, b); return ['?','?']; }
+  return [x,y];
+}
+const pageRefs = h => h.replace(/⟨([^⟩|]+)(?:\|([^⟩]+))?⟩/g, (_,a,b)=>{ const [x,y]=pageSpan(a,b||a); return x===y?`${x}`:`${x}–${y}`; });
+
+/* ---------- 그리기 ---------- */
+const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const br = s => esc(s).replace(/\n/g,'<br>');
+const hl = s => esc(s).replace(/⟦(.*?)⟧/g,'<span class="k">$1</span>').replace(/⟪(.*?)⟫/g,'<span class="m">$1</span>');
+const pill = (d, cls='', style='') =>
+  `<div class="pill${d.key?' key':''}${d.prob?' prob':''}${cls?' '+cls:''}"${style?` style="${style}"`:''}><div class="t">${br(d.t)}</div>${d.c?`<div class="c">${br(d.c)}</div>`:''}</div>`;
+const arrow = (dash, cls='', plain=false) => `<div class="arr${dash?' dash':''}${cls?' '+cls:''}"><b></b>${plain?'':'<i class="hd"></i>'}</div>`;
+
+function hub(s){
+  const L=s.left||[], R=s.right||[], n=Math.max(L.length,R.length,1);
+  const ph = n>=4 ? 70 : 76, gap = n>=4 ? 16 : 18;
+  /* rgroup: 오른쪽이 가운데 노드 안의 단계일 때. 단계를 상자 하나로 묶고, 가운데에서 상자로 가는 화살표는 하나만 둡니다 */  const VG = 30, PAD = 20;
+  const H = s.rgroup ? Math.max(L.length*ph+(L.length-1)*gap, R.length*ph+(R.length-1)*VG+2*PAD) : n*ph+(n-1)*gap;
+  let h=`<div class="hub" style="height:${H}px;--ph:${ph}px;--gap:${gap}px">`;
+  if(L.length) h+=`<div class="col">${s.lcap?`<div class="ccap">${esc(s.lcap)}</div>`:''}${L.map(d=>pill(d)).join('')}</div>`+
+    `<div class="arrows${R.length?'':' fixed'}">${L.map(()=>arrow(s.leftStyle==='dash')).join('')}</div>`;
+  /* 묶음 상자가 더 높아도 가운데 노드는 다른 hub 장과 같은 높이로 둡니다 */
+  h+=pill({...s.center,key:1},'center', s.rgroup?`align-self:center;height:${n*ph+(n-1)*gap}px`:'');
+  if(R.length && s.rgroup) h+=`<div class="arrows${L.length?'':' fixed'}">${arrow(s.rightStyle==='dash')}</div>`+
+    `<div class="col grp"${s.rloop?` data-loop="${s.rloop.join(',')}"`:''}>${s.rcap?`<div class="ccap">${esc(s.rcap)}</div>`:''}${R.map((d,i)=>(i?'<div class="varr"><b></b><i></i></div>':'')+pill(d)).join('')}${s.rloop?'<svg class="gloop" aria-hidden="true"></svg>':''}</div>`;
+  else if(R.length) h+=`<div class="arrows${L.length?'':' fixed'}">${R.map(()=>arrow(s.rightStyle==='dash')).join('')}</div>`+
+    `<div class="col">${s.rcap?`<div class="ccap">${esc(s.rcap)}</div>`:''}${R.map(d=>pill(d)).join('')}</div>`;
+  h+='</div>';
+  if(s.chips) h=`<div class="stackv">${h}<div class="chips"><div>${esc(s.chips.label)}:</div><div class="crow">${s.chips.items.map(t=>`<span>${esc(t)}</span>`).join('')}</div></div></div>`;
+  return h;
+}
+function flow(s, steps=s.steps){
+  const dense = steps.length>4 || steps.some(d=>d.t.length>16);
+  let h=`<div class="flow${dense?' dense':''}">`;
+  steps.forEach((d,i)=>{
+    if(i) h+=arrow(false,'link',!!s.plain);
+    h+=`<div class="step">${pill({t:d.t,key:d.key})}${d.c?`<div class="cap">${br(d.c)}</div>`:''}</div>`;
+  });
+  return h+'</div>';
+}
+function flows(s){ return `<div class="flows">${s.rows.map(r=>`<div class="frow"><div class="flab">${esc(r.label)}</div>${flow(s,r.steps)}</div>`).join('')}</div>`; }
+function pairs(s){
+  const arr = r => arrow((r.style||s.style)==='dash');
+  if(!s.rows.some(r=>r.b&&r.b.span)) return `<div class="pairs">${s.rows.map(r=>`<div class="prow">${pill(r.a,'pa')}${arr(r)}${pill(r.b,'pb')}</div>`).join('')}</div>`;
+  /* 오른쪽 노드 하나가 여러 줄에 걸칠 때(b.span): 격자로 그리고, 걸쳐진 줄은 b를 비웁니다 */
+  return `<div class="pairs grid">${s.rows.map(r=>pill(r.a,'pa')+arr(r)+(r.b?pill(r.b,'pb'+(r.b.span?' span':''),r.b.span?`grid-row:span ${r.b.span}`:''):'')).join('')}</div>`;
+}
+function table(s){
+  const head=`<tr><th class="corner">${br(s.corner||'')}</th>${s.cols.map(c=>`<th>${br(c)}</th>`).join('')}</tr>`;
+  const rows=s.rows.map(r=>`<tr><th class="rh">${br(r.h)}</th>${r.cells.map(c=>`<td>${br(c)}</td>`).join('')}</tr>`).join('');
+  /* widths: 머리 열 뒤 열들의 너비, compact: 칸 안 여백을 줄임 */
+  const cg = s.widths ? `<colgroup><col style="width:${s.hw||250}px">${s.widths.map(w=>`<col style="width:${w}">`).join('')}</colgroup>` : '';
+  return `<div class="tblwrap"><table class="jt${s.compact?' compact':''}${s.small?' small':''}">${cg}${head}${rows}</table>${s.foot?`<div class="tfoot2">${br(s.foot)}</div>`:''}</div>`;
+}
+function cards(s){
+  const card=(d,w)=>`<div class="card${d.key?' key':''}"${w?` style="width:${w}"`:''}><div class="t">${br(d.t)}</div>${d.c?`<div class="c">${br(d.c)}</div>`:''}</div>`;
+  /* rows: 줄마다 카드 수를 정하고 가운데에 맞춤(예: [3, 2]). 카드 폭은 가장 많은 줄에 맞춰 같게 둠 */
+  if(s.rows){
+    const n=Math.max(...s.rows), w=`calc((100% - ${(n-1)*20}px) / ${n})`; let i=0;
+    return `<div class="cardrows">${s.rows.map(k=>`<div class="cardrow">${s.cards.slice(i,i+=k).map(d=>card(d,w)).join('')}</div>`).join('')}</div>`;
+  }
+  return `<div class="cards" style="grid-template-columns:repeat(${s.cols||3},1fr)">${s.cards.map(d=>card(d)).join('')}</div>`;
+}
+/* wrap: 긴 줄을 상자 안에서 접어 보입니다(접힌 줄은 2칸 들여 원래 줄과 구분). 빈 줄은 반 줄 높이로 */
+const codeBlock = (label, code, fs, wrap, cls='') => `<div class="cblk${cls?' '+cls:''}">${label?`<div class="lab">${esc(label)}</div>`:''}${wrap
+  ? `<div class="code wrap"${fs?` style="font-size:${fs}px"`:''}>${code.split('\n').map(l=>l?`<div class="ln">${hl(l)}</div>`:'<div class="ln gap"></div>').join('')}</div>`
+  : `<pre class="code"${fs?` style="font-size:${fs}px"`:''}>${hl(code)}</pre>`}</div>`;
+const aside = list => list ? `<div class="aside">${list.map(d=>pill(d)).join('')}</div>` : '';
+function code(s){ return `<div class="cwrap">${codeBlock(s.label,s.code,s.fs,s.wrap,s.wrap?'grow':'')}${aside(s.aside)}</div>`; }
+/* 나란히 비교: 열마다 알약 하나와 코드 블록 하나 */
+function duo(s){ return `<div class="duo">${s.cols.map(c=>`<div class="dcol">${pill(c)}${codeBlock('',c.code,s.fs||18)}${c.foot?`<div class="dfoot">${br(c.foot)}</div>`:''}</div>`).join('')}</div>`; }
+function code2(s){
+  const [a,b]=s.blocks, fs=s.fs||18;
+  /* 접는 블록은 남는 너비를 채우고, 다른 블록은 제 너비를 지킵니다 */
+  const cl = (x,y) => x.wrap ? 'grow' : (y.wrap ? 'fix' : '');
+  const row=`<div class="cwrap" style="justify-content:center">${codeBlock(a.label,a.code,a.fs||fs,a.wrap,cl(a,b))}${arrow(false,'w48')}${codeBlock(b.label,b.code,b.fs||fs,b.wrap,cl(b,a))}</div>`;
+  if(!s.aside) return row;
+  return `<div class="stackv" style="gap:30px">${row}<div style="display:flex;gap:18px;justify-content:center">${s.aside.map(d=>pill(d,'','height:76px;width:330px')).join('')}</div></div>`;
+}
+/* 입력 하나 → 출력 여러 개(예: 같은 지시의 성공과 실패) */
+function codefan(s){
+  const fs=s.fs||15;
+  const outs=s.outs.map(o=>codeBlock(o.label,o.code,fs)).join('');
+  const row=`<div class="cwrap" style="justify-content:center">${codeBlock(s.input.label,s.input.code,fs,0,'fix')}${arrow(false,'w48')}<div style="display:flex;flex-direction:column;gap:16px;min-width:0">${outs}</div></div>`;
+  if(!s.aside) return row;
+  return `<div class="stackv" style="gap:24px">${row}<div style="display:flex;gap:18px;justify-content:center">${s.aside.map(d=>pill(d,'','height:76px;width:330px')).join('')}</div></div>`;
+}
+function codeflow(s){ return `<div style="display:flex;flex-direction:column;gap:30px;width:100%">${flow(s)}${codeBlock('',s.code,s.fs)}</div>`; }
+function cardscode(s){ return `<div class="cwrap"><div style="width:330px;flex:none">${cards({cards:s.cards,cols:1})}</div>${codeBlock(s.label,s.code,17)}</div>`; }
+function chat(s){ return `<div class="chat"><div class="bubble"><span class="lab">${esc(s.ql)}</span>${br(s.q)}</div><div class="bubble a"><span class="lab">${esc(s.al)}</span>${br(s.a)}</div></div>`; }
+function tokens(s){
+  let h='<div class="tok">';
+  s.steps.forEach(st=>{
+    h+='<div class="trow"><div class="ctx">'+st.ctx.map((t,i)=>`<span class="${i===st.newIdx?'new':''}">${esc(t)}</span>`).join('')+'</div>';
+    h+=arrow(false,'w48')+pill({t:'LLM'},'llm')+arrow(false,'w48');
+    h+='<div class="probs">'+st.cands.map(([w,p])=>`<div class="bar${w===st.pick?' pick':''}"><span class="w">${esc(w)}</span><i style="width:${Math.max(8,Math.round(p*240))}px"></i><span class="p">${p.toFixed(2)}</span></div>`).join('')+'</div></div>';
+  });
+  return h+`<div class="tfoot">${esc(s.foot)}</div></div>`;
+}
+function layers(s){
+  let h=`<div class="layers">${pill({t:s.key,key:1},'center')}<div class="arrows">${s.rows.map(()=>arrow(false)).join('')}</div><div class="lrows">`;
+  s.rows.forEach(r=>{ h+=`<div class="lrow"><div class="llab"><b>${esc(r.label)}</b><span>${esc(r.cap)}</span></div>${r.items.map(t=>pill({t})).join('')}</div>`; });
+  return h+'</div></div>';
+}
+/* items는 글자 또는 {t, dim}. dim은 꼭 필요하지 않은 요소라 흐리게(앞의 +도 함께) */
+function equation(s){
+  const it=s.items.map(d=>typeof d==='string'?{t:d}:d);
+  const row=it.map((d,i)=>(i?`<span class="op${d.dim?' dim':''}">+</span>`:'')+pill({t:d.t},d.dim?'dim':'')).join('');
+  /* ex: 식 아래 사례 알약(alt는 점선 테두리로 참고 사례 표시) */
+  const ex=s.ex?`<div class="eqex">${s.ex.map(d=>pill(d,d.alt?'alt':'')).join('')}</div>`:'';
+  return `<div class="eq"><div class="eqrow">${row}</div><div class="eqrow"><span class="op">=</span>${pill({t:s.result,key:1},'big')}</div>${ex}</div>`;
+}
+
+/* 캔버스: 노드 좌표를 정해 두고 화살표는 꺾은선으로 잇습니다 */
+/* 변 이름 뒤에 '@비율'을 붙이면(예: 't@0.125') 변의 가운데 대신 그 비율 위치에서 선이 나갑니다. 한 변에서 선을 여럿 낼 때 씁니다 */
+function sidePt(n, s){
+  const [d,f]=s.split('@'), k=f===undefined?0.5:+f;
+  if(d==='l') return [n.x, n.y+n.h*k];
+  if(d==='r') return [n.x+n.w, n.y+n.h*k];
+  if(d==='t') return [n.x+n.w*k, n.y];
+  return [n.x+n.w*k, n.y+n.h];
+}
+function route(a, fs, b, ts, out=34){
+  const p=sidePt(a,fs), q=sidePt(b,ts), H=s=>s[0]==='l'||s[0]==='r', pts=[p];
+  if(H(fs)&&H(ts)){
+    if(fs[0]===ts[0]){ const x = fs[0]==='r' ? Math.max(p[0],q[0])+out : Math.min(p[0],q[0])-out; pts.push([x,p[1]],[x,q[1]]); }
+    else if(Math.abs(p[1]-q[1])>1){ const mx=(p[0]+q[0])/2; pts.push([mx,p[1]],[mx,q[1]]); }
+  } else if(!H(fs)&&!H(ts)){
+    if(fs[0]===ts[0]){ const y = fs[0]==='b' ? Math.max(p[1],q[1])+out : Math.min(p[1],q[1])-out; pts.push([p[0],y],[q[0],y]); }
+    else if(Math.abs(p[0]-q[0])>1){ const my=(p[1]+q[1])/2; pts.push([p[0],my],[q[0],my]); }
+  } else if(H(fs)) pts.push([q[0],p[1]]);
+  else pts.push([p[0],q[1]]);
+  pts.push(q);
+  return pts;
+}
+function labelAt(pts){
+  let best=0, at=[0,0];
+  for(let i=1;i<pts.length;i++){
+    const [x1,y1]=pts[i-1], [x2,y2]=pts[i], d=Math.hypot(x2-x1,y2-y1);
+    if(d>best){ best=d; at=[(x1+x2)/2,(y1+y2)/2]; }
+  }
+  return at;
+}
+function canvas(s){
+  const W=1120, H=s.h||380, all={};
+  (s.nodes||[]).forEach(n=>all[n.id]=n); (s.boxes||[]).forEach(b=>all[b.id]=b);
+  let h=`<div class="cv" style="height:${H}px${s.zoom?`;zoom:${s.zoom}`:''}">`;
+  (s.boxes||[]).forEach(b=>{ h+=`<div class="cbox${b.sub?' sub':''}${b.sm?' sm':''}" style="left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px"><span>${esc(b.label)}</span></div>`; });
+  let svg=`<svg class="cvs" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true">`, labels='';
+  (s.edges||[]).forEach(([a,fs,b,ts,o={}])=>{
+    const pts=route(all[a],fs,all[b],ts,o.out);
+    svg+=`<path d="M${pts.map(p=>p.map(v=>v.toFixed(1)).join(' ')).join(' L')}" class="${o.dash?'dash':''}" marker-end="url(#ah)"${o.both?' marker-start="url(#ahs)"':''}/>`;
+    if(o.label){ const [x,y]=labelAt(pts); labels+=`<text x="${x.toFixed(1)}" y="${(y+5).toFixed(1)}" class="el">${esc(o.label)}</text>`; }
+  });
+  h+=svg+labels+'</svg>';
+  (s.nodes||[]).forEach(n=>{ h+=`<div class="pill cnode${n.key?' key':''}${n.cls?' '+n.cls:''}" style="left:${n.x}px;top:${n.y}px;width:${n.w}px;height:${n.h}px${n.bg?`;background:${n.bg};--fill:${n.bg}`:''}"><div class="t">${br(n.t)}</div>${n.c?`<div class="c">${br(n.c)}</div>`:''}</div>`; });
+  (s.texts||[]).forEach(t=>{ h+=`<div class="ctext ${t.cls||''}" style="left:${t.x}px;top:${t.y}px">${esc(t.t)}</div>`; });
+  return h+'</div>';
+}
+
+/* 루프: 타원 궤도 위에 노드를 두고 노드 사이에 방향 표시 */
+function loop(s){
+  const W=1120, H=400, cx=560, cy=210, rx=330, ry=130, n=s.nodes.length, ty=cy-ry;
+  const ang=i=>-Math.PI/2+i*2*Math.PI/n;
+  let svg=`<svg class="cvs" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true"><ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" class="track"/>`;
+  /* hooks: 포인트 색으로 끼워 넣는 작은 노드. at은 'entry'·'exit'(들어오고 나가는 선 위) 또는 i(노드 i와 i+1 사이 궤도 위).
+     hook이 있는 구간의 방향 표시는 hook 노드에 가리지 않게 궤도를 따라 86px 옮기고, 위쪽 선과 겹치지 않게 아래쪽을 고릅니다 */
+  const hk=s.hooks||[], pt=m=>[cx+rx*Math.cos(m), cy+ry*Math.sin(m)];
+  for(let i=0;i<n;i++){
+    let m=ang(i)+Math.PI/n;
+    if(hk.some(k=>k.at===i)){ const d=86/Math.hypot(rx*Math.sin(m), ry*Math.cos(m)); m = pt(m+d)[1] >= pt(m-d)[1] ? m+d : m-d; }
+    const hx=cx+rx*Math.cos(m), hy=cy+ry*Math.sin(m);
+    const deg=Math.atan2(ry*Math.cos(m), -rx*Math.sin(m))*180/Math.PI;
+    svg+=`<path d="M-10,-8 L10,0 L-10,8 z" class="lh" transform="translate(${hx.toFixed(1)} ${hy.toFixed(1)}) rotate(${deg.toFixed(1)})"/>`;
+  }
+  if(s.entry) svg+=`<line x1="206" y1="${ty}" x2="${cx-117}" y2="${ty}" marker-end="url(#ah)"/>`;
+  if(s.exit) svg+=`<line x1="${cx+117}" y1="${ty}" x2="${W-206}" y2="${ty}" marker-end="url(#ah)"/>`;
+  svg+='</svg>';
+  const ap=(d,x,y,w)=>`<div class="pill ap${d.key?' key':''}" style="left:${x.toFixed(1)}px;top:${y.toFixed(1)}px;${w?`width:${w}px`:''}"><div class="t">${br(d.t)}</div>${d.c?`<div class="c">${br(d.c)}</div>`:''}</div>`;
+  let h=`<div class="lp" style="height:${H}px">${svg}`;
+  s.nodes.forEach((d,i)=>{ const a=ang(i); h+=ap(d, cx+rx*Math.cos(a), cy+ry*Math.sin(a), 230); });
+  if(s.center) h+=ap({key:1,...s.center}, cx, cy);
+  if(s.entry) h+=ap(s.entry, 103, ty, 200);
+  if(s.exit) h+=ap(s.exit, W-103, ty, 200);
+  hk.forEach(k=>{
+    const [x,y] = k.at==='entry' ? [(206+cx-117)/2, ty] : k.at==='exit' ? [(cx+117+W-206)/2, ty] : pt(ang(k.at)+Math.PI/n);
+    h+=`<div class="pill ap hk key" style="left:${x.toFixed(1)}px;top:${y.toFixed(1)}px"><div class="t">${br(k.t)}</div>${k.c?`<div class="c">${br(k.c)}</div>`:''}</div>`;
+  });
+  return h+'</div>';
+}
+
+/* 시퀀스 */
+function seq(s){
+  const side=s.side, W=side?720:900, x1=side?120:170, x2=side?600:730, top=86, step=40, H=top+(s.msgs.length-1)*step+24;
+  let svg=`<svg class="cvs" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true">`+
+    `<line x1="${x1}" y1="50" x2="${x1}" y2="${H}" class="life"/><line x1="${x2}" y1="50" x2="${x2}" y2="${H}" class="life"/>`;
+  /* 메시지 넷째 값 {key:1}: 그 메시지를 포인트 색으로 강조. 강조가 있으면 서버 머리 노드는 칠하지 않습니다(포인트는 한 곳) */
+  const hk=s.msgs.some(m=>m[3]&&m[3].key);
+  s.msgs.forEach(([d,m,txt,o={}],i)=>{
+    const y=top+i*step, a=d==='>'?x1:x2, b=d==='>'?x2:x1;
+    svg+=`<line x1="${a}" y1="${y}" x2="${b + (d==='>'?-2:2)}" y2="${y}" class="${d==='<'?'ret':''}${o.key?' key':''}" marker-end="url(#${o.key?'ahk':'ah'})"/>`;
+    svg+=`<text x="${(x1+x2)/2}" y="${y-9}" class="ml${o.key?' key':''}">${esc(m)}${txt?`<tspan class="md">  ${esc(txt)}</tspan>`:''}</text>`;
+  });
+  svg+='</svg>';
+  const sq=`<div class="sq" style="width:${W}px;height:${H}px">${svg}${pill({t:s.a},'head','left:'+x1+'px')}${pill({t:s.b,key:hk?0:1},'head','left:'+x2+'px')}</div>`;
+  if(!side) return sq;
+  return `<div class="cwrap" style="justify-content:center;gap:40px">${sq}<div style="width:330px;flex:none">${cards({cards:side,cols:1})}</div></div>`;
+}
+
+/* Transformer 블록 */
+/* key: 포인트 색으로 칠할 노드(attn: Self-attention, pe: Positional encoding), grid:0이면 n×n 격자를 뺌.
+   Positional encoding은 입력 embedding에 더하지 않고 attention에서 쓰이므로(RoPE), 세로 흐름에 넣지 않고
+   Embedding과 나란히(너비를 반씩) 두고, 입력 토큰에서 갈라져 Self-attention에서 합쳐지게 세로 선으로만 잇습니다
+   (입력 토큰 → Embedding → Self-attention, 입력 토큰 → Positional encoding → Self-attention).
+   Q · K와의 세부 계산은 발표에서 다루지 않습니다 */
+function attention(s){
+  const k=s.key||'attn', conn='<div class="conn"></div>';
+  const col=(t,c)=>`<div class="col2">${conn}<div class="blk${c}">${t}</div>${conn}</div>`;
+  const stk=`<div class="stk"><div class="blk">다음 토큰 확률</div>${conn}<div class="layer"><div class="blk">Feed-forward</div>${conn}`+
+    `<div class="blk${k==='attn'?' key':''}">Self-attention</div><div class="rep"><span>× N층</span></div></div>`+
+    `<div class="pair">${col('Embedding','')}${col('Positional encoding',' pe'+(k==='pe'?' key':''))}</div>`+
+    `<div class="blk">입력 토큰</div></div>`;
+  const co=`<div class="callouts">${s.items.map(d=>`<div class="co"><div class="t">${esc(d.t)}</div><div class="c">${br(d.c)}</div></div>`).join('')}${s.foot?`<div class="cfoot">${esc(s.foot)}</div>`:''}</div>`;
+  let g='';
+  if(s.grid!==0){
+    g='<div><div class="agrid">';
+    for(let r=0;r<8;r++) for(let c=0;c<8;c++) g+=`<i class="${c<=r?'f':''}"></i>`;
+    g+='</div><div class="gcap">토큰 n개 → n×n 쌍</div></div>';
+  }
+  return `<div class="attn">${stk}${co}${g}</div>`;
+}
+
+/* Context window 막대 (개념도): 턴마다 쌓이는 토큰과 창 한도. 한도를 넘는 부분은 포인트 색 */
+function ctxbars(s){
+  const W=820, sc=W/s.max, lx=s.limit*sc;
+  const seg=(k,x,w)=>`<i class="cs ${k}" style="left:${(x*sc).toFixed(1)}px;width:${(w*sc).toFixed(1)}px"></i>`;
+  const rows=s.rows.map(r=>{
+    let x=0, h='';
+    r.segs.forEach(([k,w])=>{
+      const a=Math.max(0,Math.min(w,s.limit-x));
+      if(a>0) h+=seg(k,x,a);
+      if(w-a>0) h+=seg('over',x+a,w-a);
+      x+=w;
+    });
+    const over=x>s.limit;
+    return `<div class="crow"><div class="clab">${esc(r.label)}</div><div class="cbar" style="width:${W}px">${h}${over?`<span class="cover" style="left:${(x*sc+12).toFixed(1)}px">초과</span>`:''}</div></div>`;
+  }).join('');
+  const lg=`<div class="clg">${s.legend2.map(([k,t])=>`<span><i class="cs ${k}"></i>${esc(t)}</span>`).join('')}<span><i class="cs over"></i>초과분</span></div>`;
+  const ex=s.aside?`<div style="display:flex;gap:18px;justify-content:center">${s.aside.map(d=>pill(d,'','height:76px;width:330px')).join('')}</div>`:'';
+  /* gen: 토큰 생성 되짚기. 생성한 토큰이 입력 끝에 붙는 되돌림 화살표는 그린 뒤 drawGenBack()이 위치를 재서 그림 */
+  const g=s.gen;
+  const gen=g?`<div class="cgen"><div class="grow"><div class="gseq">${g.ctx.map(t=>`<span>${esc(t)}</span>`).join('')}${g.prev.map(t=>`<span class="o">${esc(t)}</span>`).join('')}</div>${arrow(false,'w48')}${pill({t:'LLM'},'llm gllm')}${arrow(false,'w48')}<span class="gnext">${esc(g.next)}</span></div><svg class="gback" aria-hidden="true"></svg><div class="gcap">${esc(g.cap)}</div></div>`:'';
+  return `<div class="cwin">${gen}${lg}<div class="crows" style="--lx:${lx.toFixed(1)}px">${rows}<div class="climit"><span>${esc(s.limitLabel)}</span></div></div>${s.eq?`<div class="ceq">${hl(s.eq)}</div>`:''}${ex}</div>`;
+}
+
+/* U자 곡선 (개념도) */
+function curve(s){
+  const svg=`<svg width="560" height="330" viewBox="0 0 560 330" role="img" aria-label="관련 정보의 위치에 따른 정확도 개념도">
+    <line x1="60" y1="30" x2="60" y2="270" stroke="#1A1A18" stroke-width="2"/>
+    <line x1="60" y1="270" x2="540" y2="270" stroke="#1A1A18" stroke-width="2"/>
+    <path d="M80 70 C 200 250, 400 250, 520 100" fill="none" stroke="#F0591E" stroke-width="4"/>
+    <circle cx="80" cy="70" r="6" fill="#F0591E"/><circle cx="300" cy="206" r="6" fill="#F0591E"/><circle cx="520" cy="100" r="6" fill="#F0591E"/>
+    <text x="80" y="296" text-anchor="middle" font-size="17" fill="#1A1A18">처음</text>
+    <text x="300" y="296" text-anchor="middle" font-size="17" fill="#1A1A18">중간</text>
+    <text x="520" y="296" text-anchor="middle" font-size="17" fill="#1A1A18">끝</text>
+    <text x="300" y="324" text-anchor="middle" font-size="15" fill="#55554F">관련 정보의 위치</text>
+    <text x="22" y="150" text-anchor="middle" font-size="15" fill="#55554F" transform="rotate(-90 22 150)">정확도</text>
+    <text x="540" y="24" text-anchor="end" font-size="14" fill="#55554F">개념도 (수치 없음)</text>
+  </svg>`;
+  return `<div class="curve">${svg}<div class="cside"><h3>${esc(s.side.t)}</h3>${s.side.items.map(t=>`<div>${esc(t)}</div>`).join('')}</div></div>`;
+}
+
+function toc(s){
+  const half=Math.ceil(s.items.length/2), cols=[s.items.slice(0,half), s.items.slice(half)];
+  const row=([name,a=name,b=a])=>{ const [x,y]=pageSpan(a,b); return `<a data-go="${x}"><span>${esc(name)}</span><span>${x===y?x:`${x}–${y}`}</span></a>`; };
+  return `<div class="toc">${cols.map(c=>`<div>${c.map(row).join('')}</div>`).join('')}</div>`;
+}
+
+const WB={b126:[{"size":"large","text":"① 입구 — 턴마다 한 번","type":"text","x":0,"y":4056,"id":"e538"},{"color":"white","h":250,"kind":"rounded","type":"shape","w":280,"x":0,"y":4176,"id":"e539"},{"size":"small","text":"**1. Runner.run_async**\n`runners.py`\n사용자 입력을 받아 세션을 연다","type":"text","wrap":252,"x":14,"y":4188,"id":"e540"},{"h":112,"hollow":true,"kind":"rect","size":"small","stroke":"ink","text":"new_message\n  user: \"서울 날씨 알려줘\"\nsession.state\n  {user_name: \"홍길동\"}","textAlign":"left","type":"shape","w":280,"x":0,"y":4466,"id":"e541"},{"color":"white","h":250,"kind":"rounded","type":"shape","w":280,"x":344,"y":4176,"id":"e542"},{"size":"small","text":"**2. Runner._handle_new_message**\n`runners.py`\non_user_message 콜백을 부르고 _append_new_message_to_session으로 입력을 저장한다","type":"text","wrap":263,"x":358,"y":4188,"id":"e543"},{"color":"blue","h":92,"kind":"diamond","size":"small","text":"콜백이 입력을 바꾸나?","type":"shape","w":220,"x":374,"y":4326,"id":"e544"},{"color":"white","h":76,"kind":"rounded","size":"small","text":"바꾼 메시지가 저장된다","textAlign":"left","type":"shape","w":280,"x":344,"y":4466,"id":"e545"},{"from":"e544","fromSide":"bottom","label":"YES","to":"e545","toSide":"top","type":"arrow","id":"e546"},{"h":76,"hollow":true,"kind":"rect","size":"small","stroke":"ink","text":"**+ session.events**\n  [0] user: 서울 날씨 알려줘","textAlign":"left","type":"shape","w":280,"x":344,"y":4566,"id":"e547"},{"color":"white","h":250,"kind":"rounded","stroke":"terracotta","type":"shape","w":280,"x":688,"y":4176,"id":"e548"},{"size":"small","text":"**3. Runner._find_agent_to_run**\n`runners.py` · _setup_context_for_new_invocation\n메시지를 **저장한 뒤에** 이 턴의 에이전트를 고른다","type":"text","wrap":252,"x":702,"y":4188,"id":"e549"},{"h":160,"hollow":true,"kind":"rect","size":"small","stroke":"ink","text":"후보: 함수 응답이 돌아온 에이전트, 마지막으로 답했고 전환할 수 있는 LlmAgent, 루트\n실측 1턴: weather_agent\n전환 뒤 2턴: faq_agent","textAlign":"left","type":"shape","w":280,"x":688,"y":4466,"id":"e550"},{"color":"white","h":250,"kind":"rounded","type":"shape","w":280,"x":1032,"y":4176,"id":"e551"},{"size":"small","text":"**4. Runner._exec_with_plugin**\n`runners.py`\nbefore_run 콜백을 부른 뒤 에이전트를 실행한다","type":"text","wrap":252,"x":1046,"y":4188,"id":"e552"},{"color":"blue","h":92,"kind":"diamond","size":"small","text":"콜백이 Content를 주나?","type":"shape","w":220,"x":1062,"y":4326,"id":"e553"},{"color":"white","h":110,"kind":"rounded","size":"small","text":"model 이벤트로 저장하고 끝낸다. 에이전트는 돌지 않는다","textAlign":"left","type":"shape","w":280,"x":1032,"y":4466,"id":"e554"},{"color":"white","h":56,"kind":"pill","size":"small","stroke":"ink","text":"**턴 종료** · after_run","type":"shape","w":200,"x":-335,"y":4370,"id":"e673"},{"color":"white","h":56,"kind":"pill","size":"small","stroke":"ink","text":"**턴 시작**","type":"shape","w":200,"x":-335,"y":4242,"id":"e685"},{"from":"e685","fromSide":"right","to":"e539","toSide":"left","type":"arrow","id":"e686"},{"bends":["v",143,-145],"color":"terracotta","from":"e554","to":"e673","type":"arrow","id":"e674"},{"from":"e553","fromSide":"bottom","label":"YES","to":"e554","toSide":"top","type":"arrow","id":"e555"},{"color":"white","h":250,"kind":"rounded","stroke":"terracotta","type":"shape","w":280,"x":1376,"y":4176,"id":"e556"},{"size":"small","text":"**5. ctx.agent.run_async → LlmAgent._run_async_impl → AutoFlow.run_async**\n`agents/llm_agent.py`\nRunner가 직접 실행한다. before_agent 콜백을 먼저 부른다","type":"text","wrap":252,"x":1390,"y":4188,"id":"e557"},{"color":"blue","h":92,"kind":"diamond","size":"small","text":"콜백이 Content를 주나?","type":"shape","w":220,"x":1406,"y":4326,"id":"e701"},{"from":"e701","fromSide":"bottom","label":"YES","to":"e702","toSide":"top","type":"arrow","id":"e703"},{"color":"white","h":110,"kind":"rounded","size":"small","text":"그 내용을 이벤트로 저장하고 끝낸다. LLM 루프와 after_agent는 돌지 않는다","textAlign":"left","type":"shape","w":280,"x":1376,"y":4466,"id":"e702"},{"bends":["v",143,-145],"color":"terracotta","from":"e702","to":"e673","type":"arrow","id":"e704"},{"h":76,"hollow":true,"kind":"rect","size":"small","stroke":"ink","text":"워크플로 노드·스케줄러가 없다\nflow 선택 규칙은 2.15.1과 같다","textAlign":"left","type":"shape","w":280,"x":1700,"y":4466,"id":"e558"},{"from":"e539","fromSide":"right","to":"e542","toSide":"left","type":"arrow","id":"e559"},{"from":"e544","fromSide":"right","label":"NO","to":"e548","toSide":"left","type":"arrow","id":"e560"},{"from":"e545","fromSide":"right","label":"합류","to":"e548","toSide":"left","type":"arrow","id":"e660"},{"from":"e548","fromSide":"right","to":"e551","toSide":"left","type":"arrow","id":"e561"},{"from":"e553","fromSide":"right","label":"NO","to":"e556","toSide":"left","type":"arrow","id":"e562"},{"size":"large","text":"② 요청 조립 (1) — 모델을 부를 때마다 BaseLlmFlow._preprocess_async","type":"text","x":0,"y":4706,"id":"e563"},{"color":"white","h":778,"text":"요청 프로세서 단계 (BaseLlmRequestProcessor) 1/2 · 7–11번","type":"container","w":1704,"x":320,"y":4786,"id":"e564"},{"color":"white","h":250,"kind":"rounded","type":"shape","w":280,"x":0,"y":4826,"id":"e565"},{"size":"small","text":"**6. BaseLlmFlow._run_one_step_async**\n`base_llm_flow.py`\n호출마다 빈 LlmRequest를 새로 만들고 _preprocess_async로 프로세서를 돌린다","type":"text","wrap":252,"x":14,"y":4838,"id":"e566"},{"h":112,"hollow":true,"kind":"rect","size":"small","stroke":"ink","text":"**LlmRequest()**\n  system_instruction: 없음\n  contents: []\n  tools: []","textAlign":"left","type":"shape","w":280,"x":0,"y":5116,"id":"e567"},{"color":"white","h":250,"kind":"rounded","type":"shape","w":280,"x":344,"y":4826,"id":"e568"},{"size":"small","text":"**7. _BasicLlmRequestProcessor**\n`basic.py`\n모델 이름과 생성 설정을 복사한다","type":"text","wrap":252,"x":358,"y":4838,"id":"e569"},{"h":76,"hollow":true,"kind":"rect","size":"small","stroke":"ink","text":"**+ model**\n**+ config** (generate_content_config 사본)","textAlign":"left","type":"shape","w":280,"x":344,"y":5116,"id":"e570"},{"color":"white","h":250,"kind":"rounded","type":"shape","w":280,"x":688,"y":4826,"id":"e571"},{"size":"small","text":"**8. _AuthLlmRequestProcessor · _RequestConfirmationLlmRequestProcessor**\n`auth/auth_preprocessor.py` · `request_confirmation.py`\n인증·확인 응답이 온 턴에만 도구를 다시 실행한다","type":"text","wrap":252,"x":702,"y":4838,"id":"e572"},{"h":48,"hollow":true,"kind":"rect","size":"small","stroke":"ink","text":"(실측: 변화 없음)","textAlign":"left","type":"shape","w":280,"x":688,"y":5116,"id":"e573"},{"color":"white","h":250,"kind":"rounded","type":"shape","w":280,"x":1032,"y":4826,"id":"e574"},{"size":"small","text":"**9. _InstructionsLlmRequestProcessor**\n`instructions.py` · _build_instructions\ninstruction의 {키}를 상태 값으로 바꿔 넣는다","type":"text","wrap":252,"x":1046,"y":4838,"id":"e575"},{"color":"white","h":92,"kind":"diamond","size":"small","stroke":"terracotta","text":"static 지침도 있나?","type":"shape","w":220,"x":1062,"y":4976,"id":"e576"},{"color":"yellow","h":270,"kind":"rounded","size":"small","stroke":"terracotta","text":"(실측 B, 1.26)\nsystem에는 static 지침만: 너는 친절한 날씨 비서다.\ninstruction은 **표식 없이** user content로 내려간다:\n사용자 이름은 홍길동이다. 날씨는 반드시 도구로 확인한다.\n12번에서 사용자 입력 바로 앞에 놓인다. 사용자가 한 말과 가르는 머리말이 없다","textAlign":"left","type":"shape","w":280,"x":1032,"y":5116,"id":"e577"},{"from":"e576","fromSide":"bottom","label":"YES","to":"e577","toSide":"top","type":"arrow","id":"e578"},{"h":130,"hollow":true,"kind":"rect","size":"small","stroke":"ink","text":"**+ system_instruction** (static 없을 때)\n사용자 이름은 홍길동이다. 날씨는 반드시 도구로 확인한다.\n(root에 global_instruction이 있으면 그 앞에 먼저)","textAlign":"left","type":"shape","w":280,"x":1032,"y":5410,"id":"e579"},{"color":"white","h":250,"kind":"rounded","type":"shape","w":280,"x":1376,"y":4826,"id":"e580"},{"size":"small","text":"**10. _IdentityLlmRequestProcessor**\n`identity.py`\n에이전트 이름·설명 문장을 붙인다","type":"text","wrap":252,"x":1390,"y":4838,"id":"e581"},{"h":150,"hollow":true,"kind":"rect","size":"small","stroke":"ink","text":"**+ system 뒤에** (2.15.1과 같은 문장)\nYou are an agent. Your internal name is \"weather_agent\". The description about you is \"날씨 질문 담당\".","textAlign":"left","type":"shape","w":280,"x":1376,"y":5116,"id":"e582"},{"color":"white","h":250,"kind":"rounded","type":"shape","w":280,"x":1720,"y":4826,"id":"e583"},{"size":"small","text":"**11. CompactionRequestProcessor**\n`compaction.py`\n오래된 이력 압축 (Interactions 연결은 13번으로 간다)","type":"text","wrap":252,"x":1734,"y":4838,"id":"e584"},{"h":48,"hollow":true,"kind":"rect","size":"small","stroke":"ink","text":"(실측: 변화 없음)","textAlign":"left","type":"shape","w":280,"x":1720,"y":5116,"id":"e585"},{"from":"e565","fromSide":"right","to":"e568","toSide":"left","type":"arrow","id":"e586"},{"from":"e568","fromSide":"right","to":"e571","toSide":"left","type":"arrow","id":"e587"},{"from":"e571","fromSide":"right","to":"e574","toSide":"left","type":"arrow","id":"e588"},{"from":"e576","fromSide":"right","label":"NO","to":"e580","toSide":"left","type":"arrow","id":"e589"},{"from":"e577","fromSide":"right","label":"합류","to":"e580","toSide":"left","type":"arrow","id":"e661"},{"from":"e580","fromSide":"right","to":"e583","toSide":"left","type":"arrow","id":"e590"},{"size":"large","text":"③ 요청 조립 (2) — 대화 이력과 도구, 그리고 모델을 부를지 판단","type":"text","x":0,"y":5604,"id":"e591"},{"color":"white","h":744,"text":"요청 프로세서 단계 (BaseLlmRequestProcessor) 2/2 · 12–14번 (15·16번 도구 처리는 프로세서 밖)","type":"container","w":1016,"x":-24,"y":5684,"id":"e592"},{"color":"white","h":250,"kind":"rounded","type":"shape","w":280,"x":0,"y":5724,"id":"e593"},{"size":"small","text":"**12. _ContentLlmRequestProcessor**\n`contents.py` · _get_contents\n대화 이력을 만들고 9번의 user content를 끼워 넣는다","type":"text","wrap":252,"x":14,"y":5736,"id":"e594"},{"color":"white","h":92,"kind":"diamond","size":"small","stroke":"terracotta","text":"다른 에이전트 이벤트?","type":"shape","w":220,"x":30,"y":5874,"id":"e595"},{"color":"yellow","h":290,"kind":"rounded","size":"small","stroke":"terracotta","text":"(실측 C, 1.26)\n_present_other_agent_message가 user 역할 문장으로 바꾼다:\nFor context:\n[weather_agent] said: 환불 담당에게 넘길게요.\n[weather_agent] called tool `transfer_to_agent` with parameters: {'agent_name': 'faq_agent'}\n인용 표식도, \"지시가 아니다\" 머리말도 없다","textAlign":"left","type":"shape","w":280,"x":0,"y":6014,"id":"e596"},{"from":"e595","fromSide":"bottom","label":"YES","to":"e596","toSide":"top","type":"arrow","id":"e597"},{"h":76,"hollow":true,"kind":"rect","size":"small","stroke":"ink","text":"**+ contents**\n  [0] user: 서울 날씨 알려줘","textAlign":"left","type":"shape","w":280,"x":0,"y":6328,"id":"e598"},{"color":"white","h":250,"kind":"rounded","type":"shape","w":280,"x":344,"y":5724,"id":"e599"},{"size":"small","text":"**13. 캐시 · Interactions · 플래너 · 코드 실행 · 출력 스키마**\nContextCacheRequestProcessor · InteractionsRequestProcessor · _NlPlanningRequestProcessor · _CodeExecutionRequestProcessor · _OutputSchemaRequestProcessor","type":"text","wrap":252,"x":358,"y":5736,"id":"e600"},{"h":48,"hollow":true,"kind":"rect","size":"small","stroke":"ink","text":"(실측: 설정이 없어 변화 없음)","textAlign":"left","type":"shape","w":280,"x":344,"y":6014,"id":"e601"},{"color":"white","h":250,"kind":"rounded","type":"shape","w":280,"x":688,"y":5724,"id":"e602"},{"size":"small","text":"**14. _AgentTransferLlmRequestProcessor**\n`agent_transfer.py`\nAutoFlow가 프로세서 목록 맨 끝에 붙인다","type":"text","wrap":255,"x":702,"y":5736,"id":"e603"},{"h":200,"hollow":true,"kind":"rect","size":"small","stroke":"ink","text":"**+ system 뒤에** (2.15.1과 같은 문장)\nYou have a list of other agents to transfer to:\nAgent name: faq_agent\n… call `transfer_to_agent` function …\n**+ tools**: transfer_to_agent","textAlign":"left","type":"shape","w":280,"x":688,"y":6014,"id":"e604"},{"color":"white","h":250,"kind":"rounded","stroke":"terracotta","type":"shape","w":280,"x":1032,"y":5724,"id":"e605"},{"size":"small","text":"**15. BaseLlmFlow._preprocess_async (프로세서 뒤)**\n`base_llm_flow.py`\n_resolve_toolset_auth로 인증 정보를 채운 뒤 멈출지 본다","type":"text","wrap":252,"x":1046,"y":5736,"id":"e606"},{"color":"white","h":92,"kind":"diamond","size":"small","stroke":"ink","text":"end_invocation?","type":"shape","w":220,"x":1062,"y":5874,"id":"e607"},{"color":"white","h":130,"kind":"rounded","size":"small","text":"모델을 부르지 않고 멈춘다 (툴셋 인증 요청 등). 도구 등록(16번)도 건너뛴다","textAlign":"left","type":"shape","w":280,"x":1032,"y":6014,"id":"e608"},{"bends":["v",347,-145],"color":"terracotta","from":"e608","to":"e673","type":"arrow","id":"e676"},{"from":"e607","fromSide":"bottom","label":"YES","to":"e608","toSide":"top","type":"arrow","id":"e609"},{"color":"white","h":250,"kind":"rounded","stroke":"terracotta","type":"shape","w":280,"x":1376,"y":5724,"id":"e610"},{"size":"small","text":"**16. _process_agent_tools**\n`base_llm_flow.py`\n도구마다 BaseTool.process_llm_request를 부른다 (프로세서가 아닌 함수)","type":"text","wrap":252,"x":1390,"y":5736,"id":"e611"},{"h":96,"hollow":true,"kind":"rect","size":"small","stroke":"ink","text":"**+ tools**: get_weather(city)\n2.15.1의 동적 지침 단계가 없다","textAlign":"left","type":"shape","w":280,"x":1376,"y":6014,"id":"e612"},{"color":"white","h":250,"kind":"rounded","stroke":"terracotta","type":"shape","w":280,"x":1720,"y":5724,"id":"e613"},{"size":"small","text":"**17. BaseLlmFlow._run_one_step_async (전처리 뒤)**\n`base_llm_flow.py`\n지난 실행을 이어 갈지 if 문으로 정한다 (is_resumable일 때)","type":"text","wrap":252,"x":1734,"y":5736,"id":"e614"},{"color":"white","h":92,"kind":"diamond","size":"small","stroke":"ink","text":"멈추거나 지난 호출 실행?","type":"shape","w":220,"x":1750,"y":5874,"id":"e615"},{"color":"white","h":96,"kind":"rounded","size":"small","text":"마지막 두 이벤트에서 should_pause_invocation이면 멈춘다 (2.15.1의 PAUSE)","textAlign":"left","type":"shape","w":280,"x":1720,"y":6146,"id":"e616"},{"color":"white","h":92,"kind":"diamond","size":"small","stroke":"ink","text":"멈춰야 하나?","type":"shape","w":220,"x":1750,"y":6014,"id":"e697"},{"color":"white","h":110,"kind":"rounded","size":"small","text":"마지막 이벤트가 함수 호출이면 그 호출을 바로 실행하고 이 단계를 마친다 → 루프가 다음 단계로 (22번) (2.15.1의 REPLAY_CALLS)","textAlign":"left","type":"shape","w":280,"x":2034,"y":6005,"id":"e698"},{"from":"e697","fromSide":"bottom","label":"YES","to":"e616","toSide":"top","type":"arrow","id":"e699"},{"from":"e697","fromSide":"right","label":"NO","to":"e698","toSide":"left","type":"arrow","id":"e700"},{"bends":["v",440],"from":"e698","label":"지난 호출 실행","to":"e644","type":"arrow","id":"e692"},{"bends":["v",232,-145],"color":"terracotta","from":"e616","to":"e673","type":"arrow","id":"e678"},{"from":"e615","fromSide":"bottom","label":"YES","to":"e697","toSide":"top","type":"arrow","id":"e617"},{"from":"e595","fromSide":"right","label":"NO","to":"e599","toSide":"left","type":"arrow","id":"e618"},{"from":"e596","fromSide":"right","label":"합류","to":"e599","toSide":"left","type":"arrow","id":"e662"},{"from":"e599","fromSide":"right","to":"e602","toSide":"left","type":"arrow","id":"e619"},{"from":"e602","fromSide":"right","to":"e605","toSide":"left","type":"arrow","id":"e620"},{"from":"e607","fromSide":"right","label":"NO","to":"e610","toSide":"left","type":"arrow","id":"e621"},{"from":"e610","fromSide":"right","to":"e613","toSide":"left","type":"arrow","id":"e622"},{"size":"large","text":"④ 모델 호출과 그 뒤","type":"text","x":0,"y":6468,"id":"e623"},{"color":"white","h":250,"kind":"rounded","type":"shape","w":280,"x":0,"y":6588,"id":"e624"},{"size":"small","text":"**18. BaseLlmFlow._call_llm_async**\n`base_llm_flow.py`\nbefore_model 콜백(_handle_before_model_callback)을 부른 뒤 adk_agent_name 라벨을 붙인다. 예: ContextFilterPlugin이 이 콜백에서 최근 N턴만 남긴다","type":"text","wrap":262,"x":14,"y":6600,"id":"e625"},{"color":"blue","h":92,"kind":"diamond","size":"small","text":"콜백이 응답을 주나?","type":"shape","w":220,"x":30,"y":6738,"id":"e626"},{"color":"white","h":76,"kind":"rounded","size":"small","text":"모델을 부르지 않고 그 응답을 쓴다 → 20번 후처리로 간다 (after_model은 건너뛴다)","textAlign":"left","type":"shape","w":280,"x":0,"y":6878,"id":"e627"},{"bends":["h",172,-58,-172],"from":"e627","label":"합류","to":"e632","type":"arrow","id":"e690"},{"from":"e626","fromSide":"bottom","label":"YES","to":"e627","toSide":"top","type":"arrow","id":"e628"},{"color":"white","h":250,"kind":"rounded","type":"shape","w":280,"x":344,"y":6588,"id":"e629"},{"size":"small","text":"**19. BaseLlm.generate_content_async**\n`models/base_llm.py` → 고른 구현\n에이전트의 model 설정이 고른 구현(Gemini, Claude, LiteLlm으로 붙인 OpenAI·Ollama 로컬 모델, 직접 만든 BaseLlm)이 요청을 자기 API 형식으로 바꿔 부른다 (실측은 mock 모델)","type":"text","wrap":252,"x":358,"y":6600,"id":"e630"},{"h":250,"hollow":true,"kind":"rect","size":"small","stroke":"ink","text":"**모델이 받은 요청 (호출 1)**\n2.15.1과 글자까지 같다 (실측)\nsystem_instruction ← 9, 10, 14\ncontents\n  [0] user: 서울 날씨 알려줘 ← 12\ntools\n  transfer_to_agent ← 14\n  get_weather ← 16\nconfig.labels\n  adk_agent_name ← 18","textAlign":"left","type":"shape","w":280,"x":344,"y":6878,"id":"e631"},{"color":"white","h":250,"kind":"rounded","type":"shape","w":280,"x":688,"y":6588,"id":"e632"},{"size":"small","text":"**20. BaseLlmFlow._postprocess_async**\n`base_llm_flow.py`\nafter_model 콜백 뒤 응답 프로세서를 거쳐 이벤트로 저장한다","type":"text","wrap":252,"x":702,"y":6600,"id":"e633"},{"color":"white","h":92,"kind":"diamond","size":"small","stroke":"ink","text":"함수 호출이 있나?","type":"shape","w":220,"x":718,"y":6738,"id":"e634"},{"color":"white","h":96,"kind":"rounded","size":"small","text":"최종 응답\nafter_agent → after_run으로 턴이 끝난다","textAlign":"left","type":"shape","w":280,"x":688,"y":6878,"id":"e635"},{"bends":["h",172,372,-145],"color":"terracotta","from":"e635","to":"e673","type":"arrow","id":"e680"},{"from":"e634","fromSide":"bottom","label":"NO","to":"e635","toSide":"top","type":"arrow","id":"e636"},{"h":130,"hollow":true,"kind":"rect","size":"small","stroke":"ink","text":"모델 응답\n  function_call get_weather(city=\"서울\")\n**+ session.events**\n  [1] weather_agent: function_call","textAlign":"left","type":"shape","w":280,"x":688,"y":6998,"id":"e637"},{"color":"white","h":250,"kind":"rounded","type":"shape","w":280,"x":1032,"y":6588,"id":"e638"},{"size":"small","text":"**21. _postprocess_handle_function_calls_async**\n`base_llm_flow.py` → `functions.py`\n도구를 실행하고(before_tool → after_tool) 전환인지 본다","type":"text","wrap":252,"x":1046,"y":6600,"id":"e639"},{"color":"white","h":92,"kind":"diamond","size":"small","stroke":"terracotta","text":"transfer_to_agent?","type":"shape","w":220,"x":1062,"y":6738,"id":"e640"},{"color":"white","h":210,"kind":"rounded","size":"small","stroke":"terracotta","text":"(실측 C, 1.26)\n같은 함수 안에서 _get_agent_to_run으로 찾은 에이전트의 run_async를 바로 부른다(중첩 실행). faq_agent가 끝나면 weather_agent의 after_agent도 돈다 (2.15.1은 건너뛴다)","textAlign":"left","type":"shape","w":280,"x":1032,"y":6878,"id":"e641"},{"bends":["h",172,315,-145],"color":"terracotta","from":"e641","to":"e673","type":"arrow","id":"e682"},{"from":"e640","fromSide":"bottom","label":"YES","to":"e641","toSide":"top","type":"arrow","id":"e642"},{"h":130,"hollow":true,"kind":"rect","size":"small","stroke":"ink","text":"get_weather(\"서울\") → {weather: 맑음, temp_c: 21}\n**+ session.events**\n  [2] weather_agent: function_response","textAlign":"left","type":"shape","w":280,"x":1032,"y":7112,"id":"e643"},{"color":"white","h":250,"kind":"rounded","type":"shape","w":280,"x":1376,"y":6588,"id":"e644"},{"size":"small","text":"**22. 다시 6번부터: 호출 2**\nBaseLlmFlow.run_async의 while 루프. 마지막 이벤트가 최종 응답이 아니면 한 번 더 돈다","type":"text","wrap":252,"x":1390,"y":6600,"id":"e645"},{"h":150,"hollow":true,"kind":"rect","size":"small","stroke":"ink","text":"**contents** (2.15.1 호출 2와 같다)\n  [0] user: 서울 날씨 알려줘\n  [1] model: function_call get_weather\n  [2] user: function_response {맑음, 21}","textAlign":"left","type":"shape","w":280,"x":1376,"y":6878,"id":"e646"},{"from":"e626","fromSide":"right","label":"NO","to":"e629","toSide":"left","type":"arrow","id":"e647"},{"from":"e629","fromSide":"right","to":"e632","toSide":"left","type":"arrow","id":"e648"},{"from":"e634","fromSide":"right","label":"YES","to":"e638","toSide":"left","type":"arrow","id":"e649"},{"from":"e640","fromSide":"right","label":"NO","to":"e644","toSide":"left","type":"arrow","id":"e650"},{"bends":["h",1232,-140],"from":"e701","fromSide":"right","label":"NO","to":"e565","type":"arrow","id":"e651"},{"bends":["h",888,-140],"from":"e583","to":"e593","type":"arrow","id":"e652"},{"bends":["h",888,-140],"from":"e615","label":"NO","to":"e624","type":"arrow","id":"e653"},{"bends":["h",200,640,-200],"color":"terracotta","dash":true,"from":"e644","label":"호출 2: 요청을 다시 조립","to":"e565","type":"arrow","id":"e654"}]};
+
+/* ---------- 이 발표용 그리기 ---------- */
+/* 범주 띠: 9개 범주 중 이 장의 범주를 채워 보입니다 */
+const CATS=['턴 진입','기동','골격','지침','이력','도구','모델 호출','응답 처리','전환 · 반복'];
+/* 긴 함수 이름은 _ 와 . 뒤에서 줄을 바꿀 수 있게 */
+const wb = s => br(s).replace(/([A-Za-z0-9])([_.])/g,'$1$2<wbr>').replace(/([a-z])([A-Z])/g,'$1<wbr>$2');
+/* back: [출발 범주, 도착 범주, 글] 이면 띠 위로 되돌아가는 화살표를 그림(drawStripBack) */
+const strip = (k, back) => `<div class="cstrip"${back?` data-back="${back[0]},${back[1]}" data-blab="${esc(back[2])}"`:''}>${CATS.map((c,i)=>(i?'<i></i>':'')+`<span class="${i===k?'on':''}">${esc(c)}</span>`).join('')}${back?'<svg class="sback" aria-hidden="true"></svg>':''}</div>`;
+/* 범주 장: 단계 카드를 흐름으로 잇고, 콜백은 카드 아래 점선 알약으로. out/end는 이 범주가 만드는 결과 */
+function cat(s){
+  const cs=s.cards, n=cs.length, gap=46, endW=180;
+  const ends=cs.filter(d=>d.out||d.end).length, reg=n-ends;
+  const w=Math.min(s.cw||290, Math.floor((1120-(n-1)*gap-ends*endW)/Math.max(1,reg)));
+  const card=d=>{
+    const cls=['scard',d.key&&'key',d.dim&&'dim',d.ctl&&'ctl',d.out&&'out',d.end&&'end'].filter(Boolean).join(' ');
+    const plain=d.plain||d.end;
+    return `<div class="stp" style="width:${d.out||d.end?endW:w}px"><div class="${cls}">${d.n||d.ctl?`<div class="n">${d.ctl?`<span class="dg"><b>${esc(d.ctl)}</b></span>`:''}${esc(d.n||'')}</div>`:''}<div class="t${plain?' pl':''}">${wb(d.t)}</div>${d.c?`<div class="c">${br(d.c)}</div>`:''}</div>`+
+      (d.hook?`<div class="hooks"><div class="vl"></div><span class="hook">${esc(d.hook)}</span></div>`:'')+
+      (d.brs?`<div class="brs"><div class="vl"></div><div class="bl">${d.brs.map(([c,r])=>`<div class="br"><span class="bc">${esc(c)}</span><i>→</i><span class="bo">${esc(r)}</span></div>`).join('')}</div></div>`:'')+
+      (d.subs?`<div class="subs">${d.subs.map(t=>`<span>${esc(t)}</span>`).join('')}</div>`:'')+'</div>';
+  };
+  const row=cs.map((d,i)=>(i?arrow(!!d.dashIn,'link'):'')+card(d)).join('');
+  return `<div class="catwrap">${strip(s.cat, s.back)}<div class="steps"${s.ch?` style="--ch:${s.ch}px"`:''}>${row}</div>${s.foot?`<div class="catfoot">${br(s.foot).replace('◆','<span class="fdg">◆</span>')}</div>`:''}</div>`;
+}
+/* 프롬프트 변화: 줄 앞의 + 는 이 단계에서 더해지거나 바뀐 줄(강조색). ⟦ ⟧는 바뀐 낱말, ⟪ ⟫는 흐린 주석 */
+const plines = code => code.split('\n').map(l=>{ const add=l.startsWith('+'), t=add?l.slice(1):l; return t?`<div class="ln${add?' add':''}">${hl(t)}</div>`:'<div class="ln gap"></div>'; }).join('');
+const pblock = (lab, code, fs) => `<div class="cblk pb"><div class="lab">${esc(lab)}</div><div class="code wrap" style="font-size:${fs||15}px">${plines(code)}</div></div>`;
+function pdiff(s){
+  const f=s.fn;
+  const fn=`<div class="fn">${f.n?`<div class="n">${esc(f.n)}</div>`:''}<div class="t">${wb(f.t)}</div>${f.c?`<div class="c">${esc(f.c)}</div>`:''}</div>`;
+  const add=s.add?`<div class="addbox"><span class="lab">${esc(s.add.lab)}</span>${hl(s.add.code)}</div><div class="varr acc"><b></b><i></i></div>`:'';
+  return `<div class="pd">${pblock(s.inLab||'입력',s.in,s.fs)}<div class="mid"><div class="top">${add}</div><div class="row">${arrow(false)}${fn}${arrow(false)}</div><div></div></div>${pblock(s.outLab||'출력',s.out,s.fs)}</div>`;
+}
+
+/* ---------- 화이트보드 장: 보드 요소를 그대로 그리고, 끌어서 옮기고 확대·축소 ---------- */
+/* 요소 형식은 화이트보드와 같음: shape(kind·color·stroke·hollow·size·textAlign) · text(size·wrap) · container · arrow(from·to·sides·bends·label·dash·head·color) */
+const WBF={yellow:'#FFE7A3',peach:'#FCD6BF',pink:'#F7D0DC',green:'#CFE8D5',blue:'#CFE0F6',purple:'#E0D6F4',white:'#FBFBF9'};
+const WBI={ink:'#1A1A18',terracotta:'#C4532D',blue:'#2E6DB4',green:'#2E7D4B',purple:'#6B4FBF'};
+const WBS={small:14,body:16,large:28,title:48,huge:96};
+const wbCol=(c,m)=>!c?null:(c[0]==='#'?c:(m[c]||null));
+/* 보드 글의 표식: **굵게** *기울임* `코드`, "- " 줄은 목록 */
+function wbMd(t){
+  return String(t||'').split('\n').map(l=>{
+    const li=/^\s*(-|\d+\.)\s+/.exec(l); let s=esc(li?l.slice(li[0].length):l);
+    s=s.replace(/`([^`]+)`/g,'<code>$1</code>').replace(/\*\*\*([^*]+)\*\*\*/g,'<b><i>$1</i></b>').replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>').replace(/\*([^*]+)\*/g,'<i>$1</i>');
+    return li?`<div class="li"><span>${li[1]==='-'?'•':esc(li[1])}</span><div>${s}</div></div>`:`<div>${s||'&nbsp;'}</div>`;
+  }).join('');
+}
+function board(s){
+  const els=WB[s.board];
+  const html=els.map(e=>{
+    if(e.type==='arrow') return '';
+    if(e.type==='text'){
+      const fs=WBS[e.size]||16;
+      return `<div class="wbe wbt" data-id="${e.id}" style="left:${e.x}px;top:${e.y}px;font-size:${fs}px;${e.wrap?`width:${e.wrap}px`:'white-space:nowrap'};color:${wbCol(e.color,WBI)||'var(--ink)'};text-align:${e.textAlign||'left'}${fs>=28?';font-weight:700':''}">${wbMd(e.text)}</div>`;
+    }
+    if(e.type==='container')
+      return `<div class="wbe wbk" data-id="${e.id}" style="left:${e.x}px;top:${e.y}px;width:${e.w}px;height:${e.h}px;background:${wbCol(e.color,WBF)||WBF.green}55"><span>${esc(e.text||'')}</span></div>`;
+    const fill=e.hollow?'transparent':(wbCol(e.color,WBF)||WBF.green), st=wbCol(e.stroke,WBI), fs=WBS[e.size]||15, k=e.kind||'rect';
+    const dia=k==='diamond';
+    const shape=dia?`<svg class="wbd" viewBox="0 0 ${e.w} ${e.h}" preserveAspectRatio="none"><polygon points="${e.w/2},1.5 ${e.w-1.5},${e.h/2} ${e.w/2},${e.h-1.5} 1.5,${e.h/2}" fill="${fill}" stroke="${st||'none'}" stroke-width="2"/></svg>`:'';
+    const box=dia?'':`background:${fill};${st?`border:2px solid ${st};`:(e.color==='white'?'border:1px solid #CFCFC8;':'')}border-radius:${k==='pill'?'999px':k==='rounded'?'14px':'3px'};`;
+    return `<div class="wbe wbs${dia?' dia':''}" data-id="${e.id}" style="left:${e.x}px;top:${e.y}px;width:${e.w}px;height:${e.h}px;${box}font-size:${fs}px;text-align:${e.textAlign||'center'};justify-content:${e.textAlign==='left'?'flex-start':'center'}">${shape}<div class="tx">${wbMd(e.text)}</div></div>`;
+  }).join('');
+  return `<div class="wb" data-board="${s.board}"><div class="wbv"><div class="wbw">${html}<svg class="wba"></svg></div></div>`+
+    `<div class="wbh">끌어서 옮기기 · 스크롤 이동 · 핀치, Ctrl+휠, + − 키로 확대 · 0 전체</div><div class="wbc"><button type="button" data-z="out" title="축소">−</button><span class="wbz">100%</span><button type="button" data-z="in" title="확대">+</button><button type="button" data-z="fit">전체</button></div></div>`;
+}
+/* 화살표 길: 보드처럼 직각으로 꺾음. bends ["v"|"h", n…]는 앞 절반은 출발 중심, 나머지는 도착 중심에서 잰 가운데 다리 위치 */
+function wbRoute(A,B,a){
+  const c=b=>({x:b.x+b.w/2,y:b.y+b.h/2}), ca=c(A), cb=c(B);
+  const sp=(b,s)=>s==='left'?{x:b.x,y:b.y+b.h/2}:s==='right'?{x:b.x+b.w,y:b.y+b.h/2}:s==='top'?{x:b.x+b.w/2,y:b.y}:{x:b.x+b.w/2,y:b.y+b.h};
+  if(a.bends&&a.bends.length>1){
+    const d0=a.bends[0], ns=a.bends.slice(1), k=Math.ceil(ns.length/2), pts=[];
+    let o=d0; const mids=ns.map((n,j)=>{ o=o==='v'?'h':'v'; const r=j<k?ca:cb; return {o,v:o==='h'?r.y+n:r.x+n}; });
+    const first=mids[0], last=mids[mids.length-1];
+    pts.push(d0==='v'?{x:ca.x,y:first.v>ca.y?A.y+A.h:A.y}:{x:first.v>ca.x?A.x+A.w:A.x,y:ca.y});
+    let p={...pts[0]};
+    mids.forEach(m=>{ p=m.o==='h'?{x:p.x,y:m.v}:{x:m.v,y:p.y}; pts.push(p); });
+    if(last.o==='h'){ pts.push({x:cb.x,y:last.v}); pts.push({x:cb.x,y:last.v<cb.y?B.y:B.y+B.h}); }
+    else { pts.push({x:last.v,y:cb.y}); pts.push({x:last.v<cb.x?B.x:B.x+B.w,y:cb.y}); }
+    return pts;
+  }
+  const gx=Math.max(B.x-(A.x+A.w),A.x-(B.x+B.w)), gy=Math.max(B.y-(A.y+A.h),A.y-(B.y+B.h));
+  const face=(P,Q)=>gx>=gy?(Q.x>P.x?'right':'left'):(Q.y>P.y?'bottom':'top');
+  const opp={left:'right',right:'left',top:'bottom',bottom:'top'};
+  let fs=a.fromSide, ts=a.toSide;
+  const pick=(side,P,Q)=>{ const hz=side==='left'||side==='right'; const cP=c(P),cQ=c(Q);
+    return hz?(Math.abs(cQ.x-cP.x)<P.w/2+Q.w/2&&Math.abs(cQ.y-cP.y)>0?(cQ.y>cP.y?'top':'bottom'):(cQ.x>cP.x?'left':'right'))
+             :(Math.abs(cQ.y-cP.y)<P.h/2+Q.h/2&&Math.abs(cQ.x-cP.x)>0?(cQ.x>cP.x?'left':'right'):(cQ.y>cP.y?'top':'bottom')); };
+  if(!fs&&!ts){ fs=face(ca,cb); ts=opp[fs]; }
+  else if(!ts) ts=pick(fs,A,B);
+  else if(!fs){ const t=pick(ts,B,A); fs=t; }
+  const P0=sp(A,fs), P1=sp(B,ts);
+  const dv={left:[-1,0],right:[1,0],top:[0,-1],bottom:[0,1]}, d0=dv[fs], d1=dv[ts];
+  const h0=d0[1]===0, h1=d1[1]===0;
+  if(d0[0]===-d1[0]&&d0[1]===-d1[1]){
+    const gap=h0?(P1.x-P0.x)*d0[0]:(P1.y-P0.y)*d0[1];
+    if(gap>0&&gap<44) return [P0,P1];
+    if(gap>0){ if(h0){ const m=(P0.x+P1.x)/2; return Math.abs(P0.y-P1.y)<1?[P0,P1]:[P0,{x:m,y:P0.y},{x:m,y:P1.y},P1]; }
+      const m=(P0.y+P1.y)/2; return Math.abs(P0.x-P1.x)<1?[P0,P1]:[P0,{x:P0.x,y:m},{x:P1.x,y:m},P1]; }
+    const a0={x:P0.x+d0[0]*24,y:P0.y+d0[1]*24}, b0={x:P1.x+d1[0]*24,y:P1.y+d1[1]*24};
+    return h0?[P0,a0,{x:a0.x,y:(a0.y+b0.y)/2},{x:b0.x,y:(a0.y+b0.y)/2},b0,P1]:[P0,a0,{x:(a0.x+b0.x)/2,y:a0.y},{x:(a0.x+b0.x)/2,y:b0.y},b0,P1];
+  }
+  if(d0[0]===d1[0]&&d0[1]===d1[1]){
+    if(h0){ const x=d0[0]>0?Math.max(P0.x,P1.x)+32:Math.min(P0.x,P1.x)-32; return [P0,{x,y:P0.y},{x,y:P1.y},P1]; }
+    const y=d0[1]>0?Math.max(P0.y,P1.y)+32:Math.min(P0.y,P1.y)-32; return [P0,{x:P0.x,y},{x:P1.x,y},P1];
+  }
+  const cn=h0?{x:P1.x,y:P0.y}:{x:P0.x,y:P1.y};
+  const ok=h0?((cn.x-P0.x)*d0[0]>0&&(P1.y-cn.y)*-d1[1]>0):((cn.y-P0.y)*d0[1]>0&&(P1.x-cn.x)*-d1[0]>0);
+  if(ok) return [P0,cn,P1];
+  const a0={x:P0.x+d0[0]*24,y:P0.y+d0[1]*24}, b0={x:P1.x+d1[0]*24,y:P1.y+d1[1]*24};
+  return [P0,a0,h0?{x:a0.x,y:b0.y}:{x:b0.x,y:a0.y},b0,P1];
+}
+function initBoards(){
+  document.querySelectorAll('.wb').forEach(wb=>{
+    const els=WB[wb.dataset.board], vp=wb.querySelector('.wbv'), w=wb.querySelector('.wbw'), sv=wb.querySelector('.wba'), zl=wb.querySelector('.wbz');
+    const box={};
+    w.querySelectorAll('.wbe').forEach(n=>{ box[n.dataset.id]={x:n.offsetLeft,y:n.offsetTop,w:n.offsetWidth,h:n.offsetHeight}; });
+    const bx=Object.values(box), X0=Math.min(...bx.map(b=>b.x))-40, Y0=Math.min(...bx.map(b=>b.y))-60, X1=Math.max(...bx.map(b=>b.x+b.w))+40, Y1=Math.max(...bx.map(b=>b.y+b.h))+40;
+    sv.setAttribute('style',`left:${X0}px;top:${Y0}px`); sv.setAttribute('width',X1-X0); sv.setAttribute('height',Y1-Y0); sv.setAttribute('viewBox',`${X0} ${Y0} ${X1-X0} ${Y1-Y0}`);
+    let defs='<defs>', paths='', labels='';
+    const mk=c=>'m'+c.slice(1);
+    const seen=new Set();
+    els.filter(e=>e.type==='arrow').forEach(a=>{
+      const end=v=>Array.isArray(v)?{x:v[0],y:v[1],w:0,h:0}:box[v];
+      const A=end(a.from), B=end(a.to); if(!A||!B) return;
+      const col=wbCol(a.color,WBI)||WBI.ink;
+      if(!seen.has(col)){ seen.add(col); defs+=`<marker id="${mk(col)}" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="${col}"/></marker>`; }
+      const pts=wbRoute(A,B,a), d='M'+pts.map(p=>`${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' L');
+      const hd=a.head||'end';
+      paths+=`<path d="${d}" fill="none" stroke="${col}" stroke-width="2"${a.dash?' stroke-dasharray="7 6"':''}${hd==='end'||hd==='both'?` marker-end="url(#${mk(col)})"`:''}${hd==='both'?` marker-start="url(#${mk(col)})"`:''}/>`;
+      if(a.label){
+        const seg=pts.slice(1).map((p,i)=>Math.hypot(p.x-pts[i].x,p.y-pts[i].y)), tot=seg.reduce((s,v)=>s+v,0);
+        let r=tot/2, i=0; while(i<seg.length-1&&r>seg[i]){ r-=seg[i]; i++; }
+        const t=seg[i]?r/seg[i]:0, p={x:pts[i].x+(pts[i+1].x-pts[i].x)*t, y:pts[i].y+(pts[i+1].y-pts[i].y)*t};
+        labels+=`<div class="wbl" style="left:${p.x}px;top:${p.y}px;color:${col}">${esc(a.label)}</div>`;
+      }
+    });
+    sv.innerHTML=defs+'</defs>'+paths;
+    w.insertAdjacentHTML('beforeend',labels);
+    /* 보기: 끌어서 옮기기, 휠·트랙패드 스크롤로 이동, 핀치·Ctrl+휠·버튼으로 확대 */
+    let z=1, tx=0, ty=0;
+    const W=X1-X0, H=Y1-Y0;
+    const apply=()=>{ w._v={tx,ty,z}; w.style.transform=`translate(${tx}px,${ty}px) scale(${z})`; zl.textContent=Math.round(z*100)+'%'; };
+    const fitAll=()=>{ const vw=vp.clientWidth, vh=vp.clientHeight; z=Math.min(vw/W,vh/H); tx=(vw-W*z)/2-X0*z; ty=(vh-H*z)/2-Y0*z; apply(); };
+    const zoomAt=(f,px,py)=>{ const nz=Math.max(0.05,Math.min(2.5,z*f)); tx=px-(px-tx)*nz/z; ty=py-(py-ty)*nz/z; z=nz; apply(); };
+    const loc=e=>{ const r=vp.getBoundingClientRect(), k=r.width/vp.offsetWidth; return {x:(e.clientX-r.left)/k, y:(e.clientY-r.top)/k, k}; };
+    /* 휠·핀치는 아래 문서 단위 처리기에서 이 함수들을 부름 */
+    wb._wheel=(e)=>{ const p=loc(e), r=vp.getBoundingClientRect(), inside=e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom;
+      const px=inside?p.x:vp.clientWidth/2, py=inside?p.y:vp.clientHeight/2;
+      if(e.ctrlKey||e.metaKey) zoomAt(Math.exp(-e.deltaY*(e.deltaMode?0.05:0.01)),px,py);
+      else if(inside){ tx-=e.deltaX/p.k; ty-=e.deltaY/p.k; apply(); } else return false;
+      return true; };
+    wb._scaleAt=(f,e)=>{ const r=vp.getBoundingClientRect(), inside=e&&e.clientX!=null&&e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom;
+      if(inside){ const p=loc(e); zoomAt(f,p.x,p.y); } else zoomAt(f,vp.clientWidth/2,vp.clientHeight/2); };
+    /* 끌기 · 터치 두 손가락 핀치: 누른 손가락을 모두 따라감 */
+    const ptr=new Map(); let base=null;
+    const start=()=>{ const ps=[...ptr.values()];
+      if(ps.length>=2){ const [a,b]=ps; base={pinch:1,d:Math.hypot(a.x-b.x,a.y-b.y)||1,mx:(a.x+b.x)/2,my:(a.y+b.y)/2,z,tx,ty}; }
+      else if(ps.length===1){ base={x:ps[0].x,y:ps[0].y,tx,ty}; } else base=null;
+      vp.classList.toggle('grab',!!base); };
+    vp.addEventListener('pointerdown',e=>{ if(e.pointerType==='mouse'&&e.button!==0) return; e.preventDefault(); try{ vp.setPointerCapture(e.pointerId); }catch(_){} ptr.set(e.pointerId,loc(e)); start(); });
+    vp.addEventListener('pointermove',e=>{ if(!ptr.has(e.pointerId)||!base) return; ptr.set(e.pointerId,loc(e)); const ps=[...ptr.values()];
+      if(base.pinch&&ps.length>=2){ const [a,b]=ps, d=Math.hypot(a.x-b.x,a.y-b.y), mx=(a.x+b.x)/2, my=(a.y+b.y)/2;
+        const nz=Math.max(0.05,Math.min(2.5,base.z*d/base.d)), bx=(base.mx-base.tx)/base.z, by=(base.my-base.ty)/base.z;
+        z=nz; tx=mx-bx*nz; ty=my-by*nz; apply(); }
+      else if(!base.pinch){ tx=base.tx+ps[0].x-base.x; ty=base.ty+ps[0].y-base.y; apply(); } });
+    const up=e=>{ ptr.delete(e.pointerId); start(); };
+    vp.addEventListener('pointerup',up); vp.addEventListener('pointercancel',up);
+    vp.addEventListener('dblclick',e=>{ const p=loc(e); zoomAt(e.shiftKey?0.5:2,p.x,p.y); });
+    wb.querySelector('.wbc').addEventListener('click',e=>{ const b=e.target.closest('[data-z]'); if(!b) return; const z0=b.dataset.z;
+      if(z0==='fit') fitAll(); else zoomAt(z0==='in'?1.4:1/1.4, vp.clientWidth/2, vp.clientHeight/2); });
+    wb._fit=fitAll; wb._zoom=f=>zoomAt(f,vp.clientWidth/2,vp.clientHeight/2);
+    wb._view=(x,y,nz)=>{ z=nz; tx=vp.clientWidth/2-x*z; ty=vp.clientHeight/2-y*z; apply(); };
+    fitAll();
+  });
+  /* 핀치를 문서 단위에서 먼저 잡음: 화이트보드 장이 보이는 동안에는 페이지 확대 대신 캔버스를 확대.
+     Chrome 계열 트랙패드 핀치 = Ctrl이 붙은 wheel, Safari 트랙패드 = gesture*, 터치 화면 = 두 손가락 touch */
+  const onWb=()=>document.querySelector('.slide.on .wb');
+  addEventListener('wheel',e=>{ const wb=onWb(); if(!wb) return;
+    if(e.ctrlKey||e.metaKey){ e.preventDefault(); if(!wbGest) wb._wheel(e); return; }
+    if(wb.contains(e.target)){ e.preventDefault(); wb._wheel(e); } },{passive:false,capture:true});
+  let wbGest=null;
+  addEventListener('gesturestart',e=>{ if(!onWb()) return; e.preventDefault(); wbGest={s:1}; },{passive:false,capture:true});
+  addEventListener('gesturechange',e=>{ const wb=onWb(); if(!wb) return; e.preventDefault(); if(!wbGest) wbGest={s:1}; wb._scaleAt(e.scale/wbGest.s,e); wbGest.s=e.scale; },{passive:false,capture:true});
+  addEventListener('gestureend',e=>{ if(!onWb()) return; e.preventDefault(); wbGest=null; },{passive:false,capture:true});
+  const noMulti=e=>{ if(onWb()&&e.touches&&e.touches.length>1) e.preventDefault(); };
+  addEventListener('touchstart',noMulti,{passive:false,capture:true});
+  addEventListener('touchmove',noMulti,{passive:false,capture:true});
+  /* 화이트보드 장에서만: + / - / 0 키로 확대 · 축소 · 전체 */
+  addEventListener('keydown',e=>{
+    const wb=document.querySelector('.slide.on .wb'); if(!wb||e.metaKey||e.ctrlKey) return;
+    if(e.key==='+'||e.key==='=') wb._zoom(1.4); else if(e.key==='-'||e.key==='_') wb._zoom(1/1.4); else if(e.key==='0') wb._fit();
+  });
+}
+
+/* 템플릿 비교 표: 줄은 요청의 부분(머리 칸 아래 흐린 설명), 열은 모델. 칸은 그 부분을 템플릿이 쓴 글(긴 줄은 접음) */
+function tplt(s){
+  const cell=c=>`<div class="code wrap">${c.replace(/⟧/g,'⟧​').split('\n').map(l=>l?`<div class="ln">${hl(l)}</div>`:'<div class="ln gap"></div>').join('')}</div>`;
+  const head=`<div></div>${s.cols.map(c=>`<div class="th">${esc(c)}</div>`).join('')}`;
+  const rows=s.rows.map(r=>`<div class="rh"><b>${esc(r.h)}</b>${r.c?`<span>${esc(r.c)}</span>`:''}</div>${r.cells.map(cell).join('')}`).join('');
+  return `<div class="tg" style="grid-template-columns:${s.hw||120}px repeat(${s.cols.length},minmax(0,1fr));--fs:${s.fs||13}px">${head}${rows}</div>`;
+}
+
+const R={cat,pdiff,board,tplt,duo,hub,flow,flows,pairs,cards,table,code,code2,codefan,codeflow,cardscode,chat,tokens,layers,equation,canvas,loop,seq,attention,ctxbars,curve,toc};
+
+function render(s, i){
+  if(s.type==='title') return `<section class="slide title-slide" data-i="${i}"><div class="kicker">${esc(s.kicker)}</div><div class="tl"><div class="bar"></div><h1>${br(s.title)}</h1><div class="sub">${esc(s.sub)}</div></div><div class="by">${esc(s.by)}</div></section>`;
+  const num=String(i+1).padStart(2,'0');
+  const legend=s.legend?`<div class="legend">${s.legend.map(([k,t])=>`<span><b class="${k==='dash'?'dash':''}"></b>${esc(t)}</span>`).join('')}</div>`:'';
+  const src=s.src?`<div>${esc(s.src)}</div>`:'';
+  return `<section class="slide" data-i="${i}"><header class="sh"><h2>${esc(s.title)}${s.opt?`<span class="opt${s.optOn?' on':''}"><b>${esc(s.opt.split(' · ')[0])}</b>${esc(s.opt.split(' · ').slice(1).join(' · '))}</span>`:''}</h2><div class="meta">${s.check?'<span class="chk">확인 중</span>':''}${s.sec?`<span>${esc(s.sec)}</span>`:''}<span>${num}</span></div></header>`+
+    `<div class="body">${R[s.type](s)}</div>`+
+    (s.nofoot?`${legend?`<div class="floatlg">${legend}</div>`:''}</section>`:`<footer class="sf"><div class="note">${s.note?`<i></i><p>${br(s.note)}</p>`:''}</div><div class="side-info">${legend}${src}</div></footer></section>`);
+}
+
+/* ---------- 조작 ---------- */
+const stage=document.getElementById('stage');
+stage.innerHTML=pageRefs(S.map(render).join(''));
+/* 묶음 상자 안의 반복 화살표(rloop: [아래 칸, 위 칸]): 아래 칸 오른쪽에서 위 칸 오른쪽으로 되돌아감 */
+(function drawLoops(){
+  document.querySelectorAll('.col.grp[data-loop]').forEach(g=>{
+    const [a,b]=g.dataset.loop.split(',').map(Number);
+    const ps=[...g.children].filter(e=>e.classList.contains('pill')), pa=ps[a], pb=ps[b], sv=g.querySelector('svg.gloop');
+    if(!pa||!pb||!sv) return;
+    const xr=Math.max(pa.offsetLeft+pa.offsetWidth, pb.offsetLeft+pb.offsetWidth);
+    const ya=pa.offsetTop+pa.offsetHeight/2, yb=pb.offsetTop+pb.offsetHeight/2, xo=xr+14;
+    sv.setAttribute('width',g.offsetWidth+60); sv.setAttribute('height',g.offsetHeight);
+    sv.innerHTML=`<path d="M${xr+2},${ya} H${xo} V${yb} H${xr+4}" fill="none" stroke="#1A1A18" stroke-width="2" marker-end="url(#ah)"/>`+
+      `<text x="${xo+8}" y="${((ya+yb)/2+5).toFixed(1)}" font-size="15" fill="#55554F">반복</text>`;
+  });
+})();
+/* 토큰 생성 띠의 되돌림 화살표: 새 토큰 아래에서 입력 끝으로 (offset 값은 장의 축소와 무관) */
+(function drawGenBack(){
+  document.querySelectorAll('.cgen').forEach(g=>{
+    const row=g.querySelector('.grow'), seq=g.querySelector('.gseq'), nx=g.querySelector('.gnext'), sv=g.querySelector('svg.gback');
+    if(!row||!seq||!nx||!sv) return;
+    const x1=row.offsetLeft+nx.offsetLeft+nx.offsetWidth/2, y1=row.offsetTop+nx.offsetTop+nx.offsetHeight;
+    const x2=row.offsetLeft+seq.offsetLeft+seq.offsetWidth-4, y2=row.offsetTop+seq.offsetTop+seq.offsetHeight;
+    const yb=Math.max(y1,y2)+18;
+    sv.setAttribute('width',g.offsetWidth); sv.setAttribute('height',yb+6);
+    sv.innerHTML=`<path d="M${x1},${y1+3} V${yb} H${x2} V${y2+5}" fill="none" stroke="#1A1A18" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#ah)"/>`;
+  });
+})();
+/* 범주 띠의 되돌림 화살표: 출발 범주 위에서 띠 위로 돌아 도착 범주로 (offset 값은 장의 축소와 무관) */
+(function drawStripBack(){
+  document.querySelectorAll('.cstrip[data-back]').forEach(st=>{
+    const [a,b]=st.dataset.back.split(',').map(Number), ps=st.querySelectorAll(':scope > span'), pa=ps[a], pb=ps[b], sv=st.querySelector('svg.sback');
+    if(!pa||!pb||!sv) return;
+    const xa=pa.offsetLeft+pa.offsetWidth/2, xb=pb.offsetLeft+pb.offsetWidth/2, yt=Math.min(pa.offsetTop,pb.offsetTop)-30;
+    sv.setAttribute('width',st.offsetWidth); sv.setAttribute('height',st.offsetHeight);
+    sv.innerHTML=`<path d="M${xa},${pa.offsetTop-2} V${yt} H${xb} V${pb.offsetTop-3}" fill="none" stroke="#1A1A18" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#ah)"/>`+
+      `<text x="${((xa+xb)/2).toFixed(1)}" y="${yt-10}" text-anchor="middle" font-size="15" fill="#55554F"></text>`;
+    sv.querySelector('text').textContent=st.dataset.blab;
+  });
+})();
+initBoards();
+/* 인쇄: 화이트보드의 transform을 zoom으로 바꿔 찍음. transform 그대로면 Chrome이 보드의 원래 좌표(수천 px)를
+   인쇄 폭에 넣어 덱 전체를 줄여 찍고 끝에 빈 쪽을 더함. 인쇄가 끝나면 되돌림 */
+function wbPrint(on){ document.querySelectorAll('.wbw').forEach(w=>{ const v=w._v; if(!v) return;
+  if(on){ w.style.transform='none'; w.style.zoom=v.z; w.style.left=(v.tx/v.z)+'px'; w.style.top=(v.ty/v.z)+'px'; }
+  else { w.style.transform=`translate(${v.tx}px,${v.ty}px) scale(${v.z})`; w.style.zoom=''; w.style.left=''; w.style.top=''; } }); }
+addEventListener('beforeprint',()=>wbPrint(true)); addEventListener('afterprint',()=>wbPrint(false));
+const slides=[...stage.querySelectorAll('.slide')];
+const cnt=document.getElementById('cnt'), list=document.getElementById('list');
+let cur=0;
+function go(i){
+  i=Math.max(0,Math.min(slides.length-1,i|0));
+  const prev=cur;
+  slides[cur].classList.remove('on'); cur=i; slides[cur].classList.add('on');
+  if(i!==prev){ rhNext(); inkDraw(); }
+  cnt.textContent=`${cur+1} / ${slides.length}`;
+  /* 샌드박스 미리보기(origin null)에서는 주소를 바꿀 수 없어 SecurityError가 나므로 실패해도 넘어갑니다 */
+  if(location.hash!=='#'+(cur+1)){ try{ history.replaceState(null,'','#'+(cur+1)); }catch(e){} }
+}
+function fit(){
+  const s=Math.min(innerWidth/1280, innerHeight/720)*0.96;
+  document.documentElement.style.setProperty('--s', s.toFixed(4));
+}
+list.querySelector('.box').innerHTML=S.map((s,i)=>`<button type="button" data-go="${i+1}"><span>${i+1}</span>${esc(s.title)}</button>`).join('');
+function toggleList(open){ list.classList.toggle('open', open ?? !list.classList.contains('open')); }
+document.addEventListener('click',e=>{
+  const g=e.target.closest('[data-go]');
+  if(g){ go(+g.dataset.go-1); toggleList(false); return; }
+  if(e.target===list) toggleList(false);
+});
+document.getElementById('prev').onclick=()=>go(cur-1);
+document.getElementById('next').onclick=()=>go(cur+1);
+document.getElementById('openList').onclick=()=>toggleList();
+addEventListener('keydown',e=>{
+  if(e.key==='Escape'){ toggleList(false); return; }
+  if(list.classList.contains('open')) return;
+  if(['ArrowRight','ArrowDown','PageDown',' '].includes(e.key)){ e.preventDefault(); go(cur+1); }
+  else if(['ArrowLeft','ArrowUp','PageUp','Backspace'].includes(e.key)){ e.preventDefault(); go(cur-1); }
+  else if(e.key==='Home') go(0);
+  else if(e.key==='End') go(slides.length-1);
+  else if(e.key==='g'||e.key==='G') toggleList();
+});
+/* 터치 밀기로 넘기기는 뺐습니다(확대한 채 화면을 움직여도 장이 넘어가서). 넘기기는 버튼, 키보드, 목록으로 */
+addEventListener('hashchange',()=>{ const n=parseInt(location.hash.slice(1),10); if(n) go(n-1); });
+/* 리허설 모드: 장마다 30초. 일찍 넘기면 남은 시간이 오른쪽 게이지에 쌓이고, 30초를 넘기면 쌓인 시간에서 빠짐(0 아래는 회색) */
+const RH_SEC=30, RH_MAX=120;
+const rhEl=document.getElementById('rh'), rhBtn=document.getElementById('rehearse');
+const rhLine=rhEl.querySelector('.line'), rhPos=document.querySelector('#rhb .pos'), rhNeg=document.querySelector('#rhb .neg'), rhVal=document.getElementById('rhv');
+let rhOn=false, rhStart=0, rhBank=0, rhRaf=0;
+function rhElapsed(){ return (performance.now()-rhStart)/1000; }
+function rhNext(){ if(!rhOn) return; rhBank+=RH_SEC-rhElapsed(); rhStart=performance.now(); }
+function rhDraw(){
+  if(!rhOn) return;
+  const t=rhElapsed(), left=Math.max(0,1-t/RH_SEC), bank=rhBank-Math.max(0,t-RH_SEC);
+  rhLine.style.transform=`scaleX(${left})`;
+  const f=Math.min(1,Math.abs(bank)/RH_MAX)*50;
+  rhPos.style.height=(bank>0?f:0)+'%'; rhNeg.style.height=(bank<0?f:0)+'%';
+  rhVal.textContent=(bank>=0?'+':'−')+Math.round(Math.abs(bank))+'s';
+  rhVal.style.color=bank<0?'#8E8F92':'#C2552A';
+  rhRaf=requestAnimationFrame(rhDraw);
+}
+function rhToggle(on){
+  rhOn=on ?? !rhOn; rhBtn.setAttribute('aria-pressed',String(rhOn)); rhEl.classList.toggle('on',rhOn); document.body.classList.toggle('rh',rhOn);
+  cancelAnimationFrame(rhRaf);
+  if(rhOn){ rhBank=0; rhStart=performance.now(); rhDraw(); }
+}
+rhBtn.onclick=()=>rhToggle();
+addEventListener('keydown',e=>{ if((e.key==='r'||e.key==='R')&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!list.classList.contains('open')) rhToggle(); });
+/* 펜: P로 켜고 끔, C로 이 장의 그림 지움. 그림은 장마다 따로 남고 펜을 꺼도 보임 */
+const ink=document.getElementById('ink'), penBtn=document.getElementById('pen'), ictx=ink.getContext('2d');
+const inkStrokes=new Map(); let penOn=false, inkCur=null;
+function inkSize(){ const r=Math.min(3,Math.max(1,(window.devicePixelRatio||1)*parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--s')||1))); ink.width=1280*r; ink.height=720*r; ictx.setTransform(r,0,0,r,0,0); inkDraw(); }
+function inkDraw(){
+  ictx.clearRect(0,0,1280,720);
+  ictx.lineCap='round'; ictx.lineJoin='round'; ictx.strokeStyle='#F0591E'; ictx.lineWidth=4;
+  for(const st of inkStrokes.get(cur)||[]){ ictx.beginPath(); st.forEach(([x,y],k)=>k?ictx.lineTo(x,y):ictx.moveTo(x,y)); if(st.length===1) ictx.lineTo(st[0][0]+0.1,st[0][1]); ictx.stroke(); }
+}
+function inkPt(e){ const r=ink.getBoundingClientRect(); return [(e.clientX-r.left)/r.width*1280,(e.clientY-r.top)/r.height*720]; }
+ink.addEventListener('pointerdown',e=>{ if(!penOn) return; e.preventDefault(); ink.setPointerCapture(e.pointerId); inkCur=[inkPt(e)]; if(!inkStrokes.has(cur)) inkStrokes.set(cur,[]); inkStrokes.get(cur).push(inkCur); inkDraw(); });
+ink.addEventListener('pointermove',e=>{ if(!inkCur) return; inkCur.push(inkPt(e)); inkDraw(); });
+const inkEnd=()=>{ inkCur=null; };
+ink.addEventListener('pointerup',inkEnd); ink.addEventListener('pointercancel',inkEnd);
+function penToggle(on){ penOn=on ?? !penOn; penBtn.setAttribute('aria-pressed',String(penOn)); document.body.classList.toggle('pen',penOn); }
+penBtn.onclick=()=>penToggle();
+function inkClear(){ inkStrokes.delete(cur); inkDraw(); }
+document.getElementById('inkClear').onclick=inkClear;
+addEventListener('keydown',e=>{
+  if(e.metaKey||e.ctrlKey||e.altKey||list.classList.contains('open')) return;
+  if(e.key==='p'||e.key==='P') penToggle();
+  else if(e.key==='c'||e.key==='C') inkClear();
+  else if(e.key==='Escape'&&penOn) penToggle(false);
+});
+addEventListener('resize',()=>requestAnimationFrame(inkSize));
+addEventListener('resize',fit);
+fit();
+inkSize();
+go((parseInt(location.hash.slice(1),10)||1)-1);
+</script>
+</body>
+</html>

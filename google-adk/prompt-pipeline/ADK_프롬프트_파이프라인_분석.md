@@ -104,10 +104,14 @@ flowchart TD
 `disallow_transfer_to_peers`를 둘 다 켜고 서브에이전트가 없을 때만 `SingleFlow`가 되고(설치본에서 확인), 그 경우 13번
 (`agent_transfer`)이 빠져 15개다. 서브에이전트 없는 단독 에이전트도 AutoFlow지만 전환 대상이 없으면 13번은 아무것도 붙이지 않는다.
 
+모듈 경로는 LLM 플로 패키지 `google/adk/flows/llm_flows/` 기준이다(2번만 `google/adk/auth/` 아래). 이 패키지는 2.x에서
+`core/`(스텝·모델 호출·함수 호출 후처리), `context/`(이력·압축·캐시), `prompt/`(지침), `tools/`(도구), `extensions/`(전환·플래너·코드
+실행)로 나뉘었고, 최상위의 `instructions.py`·`contents.py` 같은 파일은 예전 import 경로를 살려 두는 얇은 재수출 모듈이다.
+
 | 순 | 이름(`name`) | 모듈 | 채우는 칸 | 하는 일 |
 |---|---|---|---|---|
 | 1 | `basic` | `basic.py` | config | `model`, 에이전트의 `generate_content_config` 사본, RunConfig의 `http_options`·`labels` 병합, 조건부 `output_schema` |
-| 2 | `auth` | `auth/auth_preprocessor.py` | ─ | 마지막 사용자 이벤트에서 `adk_request_credential` 함수 응답을 찾아 자격 증명을 저장하고, 인증 때문에 멈췄던 도구 호출을 다시 실행 |
+| 2 | `auth` | `google/adk/auth/auth_preprocessor.py` | ─ | 마지막 사용자 이벤트에서 `adk_request_credential` 함수 응답을 찾아 자격 증명을 저장하고, 인증 때문에 멈췄던 도구 호출을 다시 실행 |
 | 3 | `request_confirmation` | `tools/_confirmation.py` | ─ | 사용자의 도구 실행 확인 응답을 찾아 보류됐던 원래 도구 호출을 실행. 이미 처리된 확인만 다시 왔고 다른 응답이 없으면 `end_invocation` |
 | 4 | `instructions` | `prompt/_instructions.py` | **system** (+contents) | `global_instruction`(폐지 예정) → `static_instruction` → `instruction`. `{state}` 치환 |
 | 5 | `identity` | `prompt/_identity.py` | **system** | `You are an agent. Your internal name is "<name>".` + description. `single_turn` 모드는 생략 |
@@ -298,6 +302,8 @@ their turn. ...
 
 ## 9. 모델 호출 직전과 직후
 
+위치는 §4와 같이 `google/adk/flows/llm_flows/` 기준이다(모델 어댑터는 `google/adk/models/`).
+
 | 순 | 단계 | 위치 | 비고 |
 |---|---|---|---|
 | 1 | `before_model` | `core/_finalizer.py` | **플러그인 먼저, 그다음 에이전트 콜백.** 어느 쪽이든 `LlmResponse`를 돌려주면 모델을 부르지 않고 그 응답을 쓴다 |
@@ -393,6 +399,8 @@ on_user_message → before_run → before_agent:weather_agent
 
 ## 변경 이력
 
+- 2026-12-02: 모듈 경로의 기준 패키지(`google/adk/flows/llm_flows/`)와 2.x 하위 패키지 구성(`core`·`context`·`prompt`·`tools`·`extensions`,
+  최상위 파일은 재수출 모듈)을 §4·§9에 적고, `auth` 모듈을 전체 경로로 고침.
 - 2026-12-02: 재검증. 프로세서 목록·플로 선택을 설치본에서 확인, 입구 동작 5건(메시지 교체 저장, `before_run` 조기 종료,
   `model_input_context` 위치·비저장, 없는 상태 변수 `KeyError`, `{x?}`·`{{x}}`·`${x}`)을 실측. 고친 것: 2턴 라우팅 근거
   (`_get_subagent_to_resume` → `Runner._find_agent_to_run`), `request_confirmation`·`auth` 설명, AutoFlow 적용 범위,
