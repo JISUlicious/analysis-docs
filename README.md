@@ -420,6 +420,7 @@ Anthropic **Agent Skills**의 작성 표준. 공식 문서 4종과 Anthropic이 
 | [하니스 확장 실제 사례](agent-modules/하니스_확장_실제사례.md) | 8종 하니스에서 MCP·Skills·커스텀 명령·플러그인으로 만든 사례 19건(+여러 확장점을 엮은 9건), 출처 유형·근거 수준·신뢰도 표기 |
 | [skill 스크립트와 MCP 세트](agent-modules/하니스_skill_스크립트와_MCP세트.md) | skill이 번들한 스크립트의 용도 7분류, progressive disclosure 1차 근거, 하니스별 스크립트 실행 조건, MCP 대신 스크립트의 찬반, ClawHub 악성 skill / skill+MCP 세트 배포와 의존 선언 3방식 |
 | [내장 기능 연동 사례](agent-modules/하니스_내장기능_연동사례.md) | skill·MCP가 하니스 내장 기능(승인·plan mode·압축·태스크·상태줄·패널·Artifact)과 맞물리는 사례 20건, MCP 프리미티브별 하니스 차이와 공식 지원 매트릭스, 연동 패턴 5종, 하니스별 개방도 |
+| [Skills · MCP 독창 사례 구현 구조](agent-modules/Skills_MCP_독창사례_구현구조.md) | 활용이 독특한 skill·MCP 25개 항목(저장소 40여 개) — 앱 수준 skill, 하니스 이식(생성기·어댑터·AGENTS.md 색인), 버전 맞춤 배포·skill 생성, code mode·동적 MCP·비개발 도구 MCP, 과학·금융·법무·마케팅. 저장소 파일 직접 확인 |
 | [상세/](agent-modules/상세/) | 프레임워크별 모듈 대응 원자료 7편, 하니스별 사용자 기능 조사 원자료 6편 |
 
 ### 핵심 요약
