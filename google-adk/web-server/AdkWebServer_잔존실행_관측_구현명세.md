@@ -1,6 +1,6 @@
 # 구현 명세: ADK 웹서버 잔존 실행(run) 및 세션 객체 관측 체계
 
-> ⚠️ **1.26.0 기준 명세.** `AdkWebServer`는 v2.x에서 **deprecated**(→ `ApiServer`/`DevServer`)이고, 플러그인 콜백이 14개로 늘어(`on_run_error_callback` 등) 판정을 단순화할 수 있다 → [문서 격차 점검](../migration/문서격차점검_v1.26.0_v2.14.0.md)
+> ⚠️ **1.26.0 기준 명세.** `AdkWebServer`는 v2.0.0부터 **deprecated**(→ `ApiServer`/`DevServer`)다. 참조 구현은 v2.17.1·v1.40.0에서도 9/9 통과하지만, 2.x에서는 **`after_run`이 중단된 실행에도 호출되어 `completed`의 뜻이 달라진다.** 적용 전 §9를 볼 것(2026-12-31 확인) → [문서 격차 점검](../migration/문서격차점검_v1.26.0_v2.14.0.md)
 > **대상**: google-adk **1.26.0** 기반 FastAPI 서버 (AdkWebServer 또는 자체 조립 서버)
 > **목적**: ① 응답 종료 후에도 살아 있는 invocation(버려진 `/run_sse` 실행 등)을 탐지하고,
 > ② 세션 관련 객체의 잔존 여부를 RSS가 아닌 **객체 수 기준**으로 진단할 수 있는 관측 체계를 구현한다.
@@ -287,3 +287,36 @@ CPython 3.11+ lazy frame (→ C3의 코루틴 객체 열거 방식이 확정 구
 | `/run_sse`에 끊김 감지 없음 (1.26.0) | `cli/adk_web_server.py` `/run_sse` 핸들러; upstream `6a533573`("Abort runs on client drops to avoid leaks")는 v1.26.0 미포함 |
 | AgentTool 자식 Runner로 plugin 상속 | `tools/agent_tool.py` `include_plugins=True` 기본값, 동작 실측 |
 | AgentTool 자식 Runner의 close가 공유 plugin의 `close()` 조기 호출 가능 | `agent_tool.py` `runner.close()` → `plugin_manager.close()` |
+
+## 9. 2.x 적용 시 차이 (v2.17.1, 2026-12-31 확인)
+
+**`after_run` 호출 조건이 바뀌었다.** §1·§8의 "정상 완료 시에만 호출"은 1.x에서만 맞다(v1.40.0 `runners.py` 확인).
+v2.17.1의 종료 경로별 동작은 [`_run_invocation_lifecycle`](https://github.com/google/adk-python/blob/v2.17.1/src/google/adk/utils/_runner_utils.py)에 정의돼 있다.
+
+| 종료 경로 | `after_run` | `on_run_error` | RunTracker가 세는 값 |
+|---|---|---|---|
+| 정상 완료 | ✅ | ❌ | `completed` |
+| 클라이언트 끊김 (내장 서버가 `abort_signal`을 켠 뒤 취소) | **✅** | ❌ | **`completed`** (1.x는 `aborted`) |
+| 호출자가 제너레이터를 일찍 닫음 | **✅** | ❌ | **`completed`** |
+| 신호 없는 외부 `task.cancel()` | ❌ | ❌ | `aborted` (sweep) |
+| 예외 | ❌ | ✅ | `aborted` (sweep) |
+
+- 끊김 행은 v2.17.1 내장 서버에서 실측했다(`/run`, `/run_sse` 모두 `after_run` 호출). T2가 여전히 통과하는 것은
+  신호 없는 `cancel()`을 쓰기 때문이다. 나머지 행은 소스 기준이다.
+- **`on_run_error_callback`만으로는 판정을 대체할 수 없다.** [v2.5.0](https://github.com/google/adk-python/releases/tag/v2.5.0)([`7d0ae63a`](https://github.com/google/adk-python/commit/7d0ae63ab13ad68dc1558a3a2c40c18baa531386))에 추가됐지만 `Exception`에만 호출되고
+  취소에는 호출되지 않는다. 예외를 sweep 전에 바로 분류하는 보조 신호로만 쓴다.
+
+**직접 관측할 것과 프레임워크에서 읽을 것**
+
+| 알고 싶은 것 | 2.x에서의 방법 |
+|---|---|
+| 지금 살아 있는 실행, 나이, 정지 지점 | **C1·C3 그대로 필요.** 프레임워크가 제공하는 조회 API는 확인하지 못했다 |
+| 중단된 실행의 기록 | 세션 이력의 `error_code='INVOCATION_ABORTED'` 이벤트 ([v2.11.0](https://github.com/google/adk-python/releases/tag/v2.11.0)부터, [`_abort_events.py`](https://github.com/google/adk-python/blob/v2.17.1/src/google/adk/events/_abort_events.py)) |
+| 끊김 시 실행 중단 | 내장 서버가 처리([v2.14.0](https://github.com/google/adk-python/releases/tag/v2.14.0) 이상). 자체 조립 서버는 `Runner.run_async(abort_signal=…)`을 직접 연결 ([공식 가이드](https://github.com/google/adk-python/blob/v2.17.1/docs/guides/runners/runner/abort.md)) |
+| 객체 잔존·점진적 메모리 증가 | C2·C5 그대로 필요 |
+
+**2.x용 C1 수정안** (미구현·미검증): `after_run`에서 `completed`를 올리기 전에 `invocation_context.is_aborted`를 확인해
+참이면 `aborted`로 센다. 제너레이터를 일찍 닫은 경우는 `is_aborted`가 거짓이라 이 방법으로도 구분되지 않는다.
+
+**그 밖에 달라진 것**: AgentTool 자식 Runner가 공유 plugin의 `close()`를 부르던 문제는 [v2.2.0](https://github.com/google/adk-python/releases/tag/v2.2.0)([`2a68c4e7`](https://github.com/google/adk-python/commit/2a68c4e7463881397be0e9036e509ce59fa5bf3c))에서
+수정됐다. `close()` no-op 규칙은 1.x를 위해 유지한다.

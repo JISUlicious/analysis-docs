@@ -1,6 +1,6 @@
 # AgentTool + SkillToolset 폭주 루프 → OOM 원인 분석 (ADK Python v1.26.0)
 
-> ⚠️ **1.26.0 기준 문서.** §5 수정 버전 매트릭스 2행(#6225, `e737f229`)은 v2.14.0에서 **릴리스 반영 완료**라 2.x 환경에서는 §6 완화책 일부가 불필요하다 → [문서 격차 점검](../migration/문서격차점검_v1.26.0_v2.14.0.md)
+> ⚠️ **1.26.0 기준 문서.** 세 결함의 수정은 2.x에 모두 릴리스됐고(v2.2.0 / v2.4.0 / v2.6.0) 1.x에는 v1.40.0까지 없다(§5). 단 **2.x에서도 루프 자체는 끊기지 않으므로** §6 완화책은 여전히 필요하다(§5-1, v2.17.1 실측, 2026-12-31 확인) → [문서 격차 점검](../migration/문서격차점검_v1.26.0_v2.14.0.md)
 > **증상**: `LlmAgent`(+`SkillToolset`)를 `AgentTool`로 감싸 상위 에이전트에 붙이고 호출하는 순간,
 > 루프와 함께 메모리가 계속 증가하다 OOM.
 > **분석 대상**: v1.26.0 태그(`427a983b`) = PyPI `google-adk==1.26.0` (동일성 확인).
@@ -114,18 +114,46 @@ sub-agent(transfer) 구성은 ①~④가 모두 반대다: 이벤트가 부모 �
 
 세 결함 모두 google/adk-python에 공식 기록되어 있다:
 
-| 결함 | upstream 근거 | 수정 포함 릴리스 |
-|---|---|---|
-| skill 리소스 오류 무한 재시도 | **Issue #5652 / PR #5651** — "terminate infinite retry loop in LoadSkillResourceTool on RESOURCE_NOT_FOUND". invocation당 실패 카운터로 2회째부터 `RESOURCE_NOT_FOUND_FATAL` 반환. 커밋 본문: "LLM이 매 재시도마다 다른 경로를 hallucinate해도 가드가 작동" | **1.x 전체 ❌**(v1.27.0/1.30.0/1.33.0/**1.36.2** 확인) · v2.0/2.1 ❌ · **v2.2.0부터 ✅** |
-| load_skill 후 빈 응답 | **Issue #6225 / PR #6226** — 프로덕션(ADK+Gemini)에서 load_skill 직후 빈 응답 스파이크 관측, "load는 턴 종료가 아님" 규칙 추가 | 모든 릴리스 ❌ (v2.5.0까지) · **main만 ✅** |
-| AgentTool이 자식 오류를 `''`로 삼킴 | 커밋 `e737f229` — "surface sub-agent RPC errors from AgentTool". 자식 `error_message` 폴백 반환 추가 | 모든 릴리스 ❌ (v2.5.0까지) · **main만 ✅** |
+| 결함 | upstream 근거 | 1.x (v1.40.0까지) | 2.x |
+|---|---|---|---|
+| skill 리소스 오류 무한 재시도 | **[Issue #5652](https://github.com/google/adk-python/issues/5652) / [PR #5651](https://github.com/google/adk-python/pull/5651)**, 커밋 [`bc45ee67`](https://github.com/google/adk-python/commit/bc45ee67cd34182e75023405320e47f1155f6881). invocation당 실패 카운터로 2회째부터 `RESOURCE_NOT_FOUND_FATAL` 반환 | ❌ | **[v2.2.0](https://github.com/google/adk-python/releases/tag/v2.2.0)부터 ✅** (v2.0/2.1 ❌) |
+| load_skill 후 빈 응답 | **[Issue #6225](https://github.com/google/adk-python/issues/6225) / [PR #6226](https://github.com/google/adk-python/pull/6226)**, 커밋 [`7c792309`](https://github.com/google/adk-python/commit/7c79230980cdc941cb222b2c2d7246f5ea1fe0be). 프로덕션(ADK+Gemini)에서 load_skill 직후 빈 응답 스파이크 관측, "load는 턴 종료가 아님" 지침 추가 | ❌ | **[v2.4.0](https://github.com/google/adk-python/releases/tag/v2.4.0)부터 ✅** |
+| AgentTool이 자식 오류를 `''`로 삼킴 | 커밋 [`e737f229`](https://github.com/google/adk-python/commit/e737f22957b671000c60a690ebfaee68d3ca6f34) "surface sub-agent RPC errors from AgentTool". 자식 `error_message` 폴백 반환 추가 | ❌ | **[v2.6.0](https://github.com/google/adk-python/releases/tag/v2.6.0)부터 ✅** |
 
-- **1.x 라인은 최신(v1.36.2)까지 세 수정 모두 백포트되지 않았다.** v1.36.2의
-  `LoadSkillResourceTool`도 무가드로 오류를 반환한다(retry/fatal/fail_count 계열 코드 전무 확인).
-  **1.x 내 업그레이드로는 해결되지 않는다.**
-- 검증 방법: `git show <tag>:src/google/adk/tools/skill_toolset.py` 직접 비교.
+- **1.x 라인은 최신 [v1.40.0](https://github.com/google/adk-python/releases/tag/v1.40.0)(2026-12-18)까지 세 수정 모두 백포트되지 않았다.** 태그 포함 여부와
+  소스 양쪽에서 확인했다. **1.x 내 업그레이드로는 해결되지 않는다.**
+- 정정: 이 표는 이전에 #6225와 `e737f229`를 "v2.5.0까지 모든 릴리스 ❌, main만 ✅"로 적었다. #6225 수정은
+  v2.4.0에 이미 들어 있었으므로 그 기록은 틀렸고, `e737f229`는 v2.6.0(2026-07-29)에 릴리스됐다.
+- 검증 방법: `git tag --contains <커밋>` + `git show <tag>:src/google/adk/tools/{skill_toolset,agent_tool}.py`
+  비교(v1.26.0 · v1.36.2 · v1.39.1 · v1.40.0 · v2.1.0 · v2.2.0 · v2.5.0 · v2.6.0 · v2.14.0 · v2.17.1), 2026-12-31.
+
+### 5-1. 2.x에서 남아 있는 것 (v2.17.1 실측)
+
+세 수정은 **모델에게 멈추라고 알려 주거나 오류를 보이게 할 뿐, 루프를 강제로 끊지 않는다.** §4의 mock 재현을
+v2.17.1과 v1.40.0에서 다시 돌린 결과다(Python 3.13, 도구 인자명만 새 스키마 `file_path`/`skill_name`으로 변경).
+
+| 조건 | v1.40.0 | v2.17.1 |
+|---|---|---|
+| s1: 리소스 오류를 무시하고 재시도하는 모델 | 자식 500스텝 후 상한 예외 | **동일하게 500스텝.** 2회째부터 `RESOURCE_NOT_FOUND_FATAL`이 오지만 모델이 무시하면 계속 돈다 |
+| 없는 스킬 이름으로 `load_skill` 반복 (`SKILL_NOT_FOUND`) | 500스텝 | **500스텝.** 이 오류에는 실패 카운터가 없다 |
+| s3: 자식이 오류 없이 빈 응답으로 종료 | `''` 반환, 부모 재호출 ×3 | **동일.** `e737f229`는 `error_message`가 있을 때만 작동한다 |
+| s3 변형: 자식 이벤트에 `error_message`가 있음 | `''` 반환, 부모 재호출 ×3 | 오류 메시지 반환, 재호출 0회 |
+| s5: §6 ①+② 가드 | 자식 4스텝, 재호출 0회 | 자식 4스텝, 재호출 0회 |
+| 부모 `RunConfig(max_llm_calls=20)` | 자식에 전달 안 됨(500스텝) | **자식에도 적용(20스텝)** |
+
+- 마지막 행은 [`983c28056`](https://github.com/google/adk-python/commit/983c28056)(2.x는 [v2.8.0](https://github.com/google/adk-python/releases/tag/v2.8.0)부터)의 효과다. 카운터는 여전히 호출마다 새로 시작한다.
+- mock은 지시를 무시하는 최악의 모델이다. 실제 모델이 새 지침을 얼마나 따르는지는 **확인하지 못했다.**
+- 근거 소스: [skill_toolset.py](https://github.com/google/adk-python/blob/v2.17.1/src/google/adk/tools/skill_toolset.py), [agent_tool.py](https://github.com/google/adk-python/blob/v2.17.1/src/google/adk/tools/agent_tool.py)
 
 ## 6. 완화책 — 3중 방어 (s5로 실측 검증)
+
+| 완화책 | 1.x (v1.40.0까지) | 2.x (v2.8.0 이상) |
+|---|---|---|
+| ① 자식 콜백 카운터·차단·하드스톱 | 필요 | **필요** (upstream 카운터는 문구만 바꾸고 `SKILL_NOT_FOUND`는 세지 않음) |
+| ② `SafeAgentTool`의 `''` 치환 | 필요 | 자식이 `error_message`를 남기면 불필요, **오류 없는 빈 응답에는 필요** |
+| ② `SafeAgentTool`의 wall-time 절단 | 필요 | 필요 (upstream 대응 기능은 확인하지 못함) |
+| ③ 부모 `max_llm_calls` 축소 | 부모에만 적용됨. 자식 상한은 500 그대로 | 자식에도 적용되어 효과가 커짐 |
+| 보조: instruction에 #5652/#6225 규칙 추가 | 필요 | 불필요 (upstream 지침에 포함) |
 
 콜백의 능력 범위 (v1.26.0 코드 기준):
 
@@ -215,4 +243,4 @@ def probe_request_size(*, callback_context, llm_request):   # 자식 before_mode
 | 요청 직렬화 | `telemetry/tracing.py:299` |
 | LLM 호출 상한 | `agents/run_config.py:309`, `agents/invocation_context.py` |
 | LiteLlm 래퍼 (비 Gemini 경로) | `models/lite_llm.py` |
-| upstream 수정 | main: `bc45ee67`(#5652), `7c792309`(#6225), `e737f229` |
+| upstream 수정 | `bc45ee67`(#5652, v2.2.0) · `7c792309`(#6225, v2.4.0) · `e737f229`(v2.6.0) |
