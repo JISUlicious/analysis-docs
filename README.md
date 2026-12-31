@@ -13,6 +13,7 @@ google-adk/
 ├── architecture/        설계 개념 — 1.x↔2.x, 그래프와 에이전트 루프의 자리
 └── prompt-pipeline/     프롬프트 파이프라인 — 사용자 입력이 모델 요청이 되기까지(v2.15.1)
 mcp/                     MCP(Model Context Protocol) — 개념·구조·다이어그램
+a2a/                     A2A(Agent2Agent) — 개념·구조, 하네스와 시장의 채택 현황, 최소 예제
 freebuff/                Freebuff — 무료 AI 코딩 에이전트의 경제 구조 분석
 agent-skills/            Agent Skills — 작성 표준·검증기·템플릿·비밀값 처리
 agentic-analysis/        에이전틱 데이터 분석·RCA — 기법별 적용 지형, 연구 조사, SECOM 실행 검증
@@ -227,6 +228,26 @@ google-adk 1.26.0 `tools/mcp_tool/` 소스로 검증.
 - **2026-07-28부터 코어 stateless**: 세션·initialize 핸드셰이크 제거, 요청이 `_meta`로 자기기술, `server/discover`로 발견, 서버발 상호작용은 **MRTR**(input_required→재시도)·**subscriptions/listen**으로 재편.
 - 서버 프리미티브 **Tools/Resources/Prompts** 유지(+ttlMs/cacheScope 캐시 필드), 클라이언트측은 **Elicitation(MRTR)만 실질 존속** — Sampling/Roots/Logging deprecated(12개월+ 유예).
 - ADK는 호스트 구현체(`McpToolset→MCPSessionManager→McpTool`)이나 **`mcp<2.0` 핀 = 구모델 클라이언트** — stateless 전용 서버와의 호환 유의.
+
+---
+
+# A2A (Agent2Agent Protocol)
+
+📁 [`a2a/`](a2a/)
+
+에이전트끼리 일을 맡기는 프로토콜의 개념과 채택 현황. 스펙 1.0, `a2a-sdk` 1.4.1 실측, 2026-12-31 조사.
+
+| 문서 | 내용 |
+|---|---|
+| [기본 개념과 구조](a2a/A2A_기본개념_구조.md) | MCP와의 차이, Agent Card·Task·Artifact, 0.3과 1.0의 차이와 호환 실측, 보안 |
+| [채택 현황 조사](a2a/A2A_채택현황_조사.md) | 코딩 하네스 8종, SDK, 클라우드·기업용 제품의 지원 여부와 스펙 버전, 실사용 근거와 반론, 선택 기준 |
+| [최소 골격](a2a/a2a_scaffold/) | LLM 없이 도는 서버와 6개 항목 검증 스크립트 |
+
+### 핵심 요약
+
+- SDK와 클라우드에는 널리 들어왔지만 **Claude Code, Codex CLI, opencode에서는 내장 지원을 찾지 못했다**.
+- 공개된 사용 흔적은 적다. 도메인 3,610만 개에서 유효한 Agent Card는 310개였다(공개 에이전트의 하한).
+- 0.3과 1.0이 섞여 있다. 서버는 1.0으로 만들고 0.3 호환을 켜는 편이 안전하다.
 
 ---
 
