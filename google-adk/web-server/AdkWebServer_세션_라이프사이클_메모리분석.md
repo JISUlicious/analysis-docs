@@ -1,6 +1,6 @@
 # AdkWebServer 세션 라이프사이클 · 메모리 분석 (ADK Python v1.26.0)
 
-> ⚠️ **1.26.0 기준 문서.** `AdkWebServer`는 v2.x에서 **deprecated**(→ `ApiServer`/`DevServer`)이고, 성장 벡터 (B) SSE 끊김과 (C) 전체 히스토리 로드에는 2.x 완화책이 있다 → [문서 격차 점검](../migration/문서격차점검_v1.26.0_v2.14.0.md)
+> ⚠️ **1.26.0 기준 문서.** `AdkWebServer`는 v2.0.0부터 **deprecated**이고 구현은 `ApiServer`/`DevServer`에 있다. 성장 벡터 (A)~(C)의 현재 상태는 §3-1 참조(v2.17.1 · v1.40.0 기준, 2026-12-31 확인) → [문서 격차 점검](../migration/문서격차점검_v1.26.0_v2.14.0.md)
 > **발단 관측**: `_get_or_create_session`이 동일 세션의 새 요청마다 세션 객체를 새로 만들고
 > 기존 것을 재사용하지 않으며, 응답 후에도 세션이 남아 있는 것처럼 보임 → 누수 여부 조사.
 > **방법**: v1.26.0 소스 분석 + weakref/gc 실측 (mock LLM, DatabaseSessionService=sqlite 포함).
@@ -43,8 +43,33 @@
 | B | **버려진 `/run_sse` 실행** — 끊김 감지 없음. 세션 해제 시점은 "응답 전송 완료"가 아니라 "**invocation 종료**" | 있음 | **동일하게 있음** (서비스 무관). upstream `6a533573` "Abort runs on client drops to avoid leaks"(1.26.0 미포함)가 이를 수정 |
 | C | **요청당 전체 히스토리 로드** — O(히스토리) CPU/RAM 스파이크 (누수 아님) | 전체 deepcopy | SQL 조회+역직렬화. 단 DB 서비스는 `GetSessionConfig(num_recent_events/after_timestamp)`를 **SQL LIMIT 수준 지원** — 서브클래스로 기본 상한 강제 가능 (1.26.0 Runner는 config 미전달; `eff724ac`가 후속 추가) |
 
-관련 후속 개선(모두 v1.26.0 미포함): `6a533573`(클라이언트 끊김 시 실행 중단),
-`16a1a185`(InMemory shallow-copy 옵션), `eff724ac`(GetSessionConfig를 Runner로 관통).
+### 3-1. 이후 버전의 상태 (2026-12-31 확인)
+
+**어디를 볼 것인가**: [`cli/adk_web_server.py`](https://github.com/google/adk-python/blob/v2.17.1/src/google/adk/cli/adk_web_server.py)는 `DevServer`를 상속한 빈 래퍼다.
+`/run`·`/run_sse`와 세션 엔드포인트는 [`cli/api_server.py`](https://github.com/google/adk-python/blob/v2.17.1/src/google/adk/cli/api_server.py)(`ApiServer`),
+개발 UI용 기능은 [`cli/dev_server.py`](https://github.com/google/adk-python/blob/v2.17.1/src/google/adk/cli/dev_server.py)(`DevServer`)에 있다. 1.x(v1.40.0)에서는 `AdkWebServer`가 그대로 본체다.
+
+| 벡터 | 1.x (v1.40.0) | 2.x (v2.17.1) |
+|---|---|---|
+| **A** InMemory 마스터 무한 성장 | 그대로 | **그대로** ([`in_memory_session_service.py`](https://github.com/google/adk-python/blob/v2.17.1/src/google/adk/sessions/in_memory_session_service.py)에 evict·TTL·상한 없음) |
+| **B** 끊긴 요청의 잔존 실행 | ADK 쪽 감지 없음 | **해소.** `/run`은 [v2.2.0](https://github.com/google/adk-python/releases/tag/v2.2.0)([`6a533573`](https://github.com/google/adk-python/commit/6a533573)), `/run_sse`는 [v2.11.0](https://github.com/google/adk-python/releases/tag/v2.11.0)([`3d73603d`](https://github.com/google/adk-python/commit/3d73603deb180a6518982b2b60f036c764f0cf7e))에서 시작해 [v2.14.0](https://github.com/google/adk-python/releases/tag/v2.14.0)([`1fbe9e03`](https://github.com/google/adk-python/commit/1fbe9e034506a0a9a03039a68e822fb1b787a165))에서 완성 |
+| **C** 요청당 전체 히스토리 로드 | `RunConfig.get_session_config`로 제한 가능 ([v1.27.0](https://github.com/google/adk-python/releases/tag/v1.27.0)부터, [`eff724ac`](https://github.com/google/adk-python/commit/eff724ac)) | 동일. **단 내장 `/run`·`/run_sse`는 이 값을 설정하지 않아** 기본 서버 사용자는 여전히 전체를 로드한다 |
+
+**B 실측** (모델 호출이 12초 걸리는 mock, 클라이언트는 3초에 연결을 끊음, uvicorn 0.58):
+
+| | v1.26.0 | v1.40.0 | v2.17.1 |
+|---|---|---|---|
+| `/run` | 실행이 끝까지 돎 | 실행이 끝까지 돎 | 3초에 취소 |
+| `/run_sse` | 3초에 취소 | 3초에 취소 | 3초에 취소 + 이력에 `INVOCATION_ABORTED` 이벤트 |
+
+- **정정**: 1.x의 `/run_sse`가 끊김 후에도 항상 살아남는 것은 아니다. ADK에는 감지가 없지만, ASGI `spec_version`이
+  2.4 미만이면 Starlette의 `StreamingResponse`가 끊김을 듣고 스트림을 취소한다(uvicorn 0.40·0.58은 2.3을 보고했다).
+  2.4 이상을 보고하는 서버에서는 실행이 남는다는 것이 upstream 커밋 `1fbe9e03`의 설명이며, 그 조합은 **직접 재현하지 못했다.**
+  반면 `/run`은 1.x에서 확실히 남는다.
+- `16a1a185`(InMemory shallow-copy 옵션)는 v1.29.0부터 있으나 플래그 `IN_MEMORY_SESSION_SERVICE_LIGHT_COPY`가
+  두 라인 모두 **WIP·기본 꺼짐**이다([`_feature_registry.py`](https://github.com/google/adk-python/blob/v2.17.1/src/google/adk/features/_feature_registry.py)). 기본 동작은 여전히 `copy.deepcopy`다.
+- §2의 weakref/gc 실측은 1.26.0 결과다. v2.17.1·v1.40.0에서는 [`test_runtracker.py`](test_runtracker.py)의 T5
+  (종료 후 `Session=0, InvocationContext=0`)만 다시 확인했다.
 
 ## 4. `delete_session` 계약 (커스텀 DB 서비스 구현 기준)
 
@@ -65,9 +90,10 @@ ADK 자체 구현(`DatabaseSessionService` + `schemas/v1.py`)이 정의하는 �
 2. **TTL/용량 eviction** — SessionService 서브클래스(lazy evict) + lifespan 주기 스윕,
    또는 기존 `DELETE /apps/{app}/users/{uid}/sessions/{sid}` 엔드포인트를 프론트
    라이프사이클에 연결. DB에선 `last_update_time` 조건 일괄 DELETE 배치.
-3. **SSE 끊김 가드** (벡터 B) — yield 루프마다 `await request.is_disconnected()` 확인 후
+3. **끊김 가드** (벡터 B, **v2.14.0 이상의 내장 서버에서는 불필요**. 1.x와 자체 조립 서버용) — yield 루프마다 `await request.is_disconnected()` 확인 후
    `return` (Aclosing이 실행 체인 정리) + 실행당 wall-time 상한.
-4. **히스토리 바운딩** (벡터 C) — DB 서비스의 `num_recent_events` 기본값 강제 서브클래스.
+4. **히스토리 바운딩** (벡터 C) — Runner를 직접 호출하면 `RunConfig(get_session_config=GetSessionConfig(num_recent_events=…))`
+   (v1.27.0부터). 내장 서버나 1.26.0이면 DB 서비스의 `num_recent_events` 기본값 강제 서브클래스.
    주의: `EventsCompactionConfig`는 LLM 컨텍스트만 줄이고 **저장된 원본 이벤트는 지우지
    않는다** — 저장소 성장 억제에는 무효.
 

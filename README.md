@@ -27,7 +27,7 @@ agent-modules/           에이전트 구현 모듈 대응표 · 하니스 확�
 
 분석 기준 버전: 1~3절 **v1.26.0** (`google/adk-python`, 태그 `427a983b`) · 4~7절 **v2.14.0** (`main` @ `1cb926d`, 2026-11-09 조사)
 
-> 1~3절은 1.26.0 기준이고 **1.x 라인은 v1.39.1(2026-08-27)에서 동결**됐다. 2.x에서 무엇이 달라졌는지는 6절에 판정별로 정리해 두었다.
+> 1~3절은 1.26.0 기준이고 **1.x 라인은 유지보수 백포트만 받는다**(최신 [v1.40.0](https://github.com/google/adk-python/releases/tag/v1.40.0), 2026-12-18). 2.x에서 무엇이 달라졌는지는 6절에 판정별로 정리해 두었다.
 
 ## 1. PlanReActPlanner — 단계별 프롬프트 변화
 
@@ -94,8 +94,8 @@ agent-modules/           에이전트 구현 모듈 대응표 · 하니스 확�
 
 - 세션 스냅샷을 매 요청 새로 만드는 것은 **격리를 위한 의도된 설계**이며, 정상 경로에서 요청 스코프 객체는 **전부 회수됨** (weakref/gc 실측).
 - "잔존 인스턴스"는 **잔존 실행(버려진 `/run_sse` 등)의 그림자** — 실행 중 invocation당 `Session 1 + InvocationContext 2`, 종료 시 수 턴 내 회수.
-- 실제 성장 벡터: **(A)** InMemory 마스터 무한 성장(evict 없음) **(B)** SSE 끊김 미처리(1.26.0, upstream `6a533573`이 후속 수정) **(C)** 요청당 전체 히스토리 로드.
-- 관측 체계: after_run이 finally가 아닌 성질을 이용한 RunTracker 판정 + 코루틴 객체 열거 기반 정지 지점 덤프(`Task.get_stack()`·FrameType 열거는 함정) + 주기 census로 점진 증가 귀속.
+- 실제 성장 벡터: **(A)** InMemory 마스터 무한 성장(evict 없음) **(B)** 끊긴 요청의 잔존 실행(1.x는 `/run`에서 확인, 2.x는 `/run` v2.2.0·`/run_sse` v2.14.0에서 해소) **(C)** 요청당 전체 히스토리 로드.
+- 관측 체계: after_run이 finally가 아닌 성질을 이용한 RunTracker 판정(**1.x 전제** — 2.x는 클라이언트 끊김에도 after_run을 호출하므로 명세 §9 참조) + 코루틴 객체 열거 기반 정지 지점 덤프(`Task.get_stack()`·FrameType 열거는 함정) + 주기 census로 점진 증가 귀속.
 
 ## 4. 결정 모델 분류기 — Decisions API · SystemOne API
 
@@ -120,11 +120,11 @@ agent-modules/           에이전트 구현 모듈 대응표 · 하니스 확�
 
 | 문서 | 내용 |
 |---|---|
-| [v2.14.0 릴리스·개발 운영 현황](google-adk/releases/v2.14.0_릴리스_개발운영_현황.md) | 릴리스 주기와 1.x 동결, v2.14.0 stable 승격 물결, 깨지는 변경·조용한 동작 변경 목록, 이슈/PR 수치를 읽는 법(copybara 내부 개발), 열린 RFC, 언어별 트랙 |
+| [v2.14.0 릴리스·개발 운영 현황](google-adk/releases/v2.14.0_릴리스_개발운영_현황.md) | 릴리스 주기와 1.x 유지보수 상태, v2.14.0 stable 승격 물결, 깨지는 변경·조용한 동작 변경 목록, 이슈/PR 수치를 읽는 법(copybara 내부 개발), 열린 RFC, 언어별 트랙 |
 
 ### 핵심 요약
 
-- **약 2주 주기 마이너 릴리스**. 최신 v2.14.0(2026-11-07), **1.x는 v1.39.1(2026-08-27)에서 동결** — 신규 기능은 2.x 전용(`v1` 브랜치에 `labs`가 없음).
+- **약 2주 주기 마이너 릴리스**. 조사 시점 최신 v2.14.0(2026-11-07), 2026-12-31 현재 v2.17.1. **1.x는 동결이 아니라 유지보수 트랙**이다 — v1.39.1(2026-08-27) 이후 약 4개월 만에 [v1.40.0](https://github.com/google/adk-python/releases/tag/v1.40.0)이 보안·모델 호환 백포트로 나왔다. 신규 기능은 대부분 2.x 전용(`v1`에 `labs`가 없음).
 - v2.14.0의 주제는 **대규모 stable 승격**(실행환경·A2A·평가·코어 26개 모듈 + 툴셋/통합 16개). ⚠️ 승격된 16개는 `ADK_DISABLE_*`·`--disable_features`가 **경고 없이 무시**된다.
 - 업그레이드 시 걸리는 것: **`Enum` 툴 인자가 멤버로 전달**(문자열 비교 깨짐), `RunSkillScriptTool`의 자유형 `command` 제거(프롬프트 인젝션 차단), PostgreSQL `jsonb`→`json`, Firestore 세션의 롤백 비호환.
 - **이슈 422·PR 225는 적체가 아니다** — `copybara/*`로 내부 개발이 `main`에 직접 들어오고(하루 10~20커밋), 머지되는 PR은 주당 1~3건이다. 기능 제안은 PR보다 이슈로 설계 합의가 먼저.
@@ -139,7 +139,7 @@ agent-modules/           에이전트 구현 모듈 대응표 · 하니스 확�
 
 ### 핵심 요약
 
-- **틀림 3건**: ① `AdkWebServer`가 2.x에서 **deprecated**(→ `ApiServer`/`DevServer`) ② PlanReActPlanner가 **계획 태그를 텍스트에서 제거**(`_strip_planning_tags`) — "프레임워크는 태그를 편집하지 않는다"가 깨짐 ③ OOM 문서의 수정 버전 매트릭스 2행(#6225, `e737f229`)이 이제 릴리스에 반영됨.
+- **틀림 3건**: ① `AdkWebServer`가 2.x에서 **deprecated**(→ `ApiServer`/`DevServer`) ② PlanReActPlanner가 **계획 태그를 텍스트에서 제거**(`_strip_planning_tags`) — "프레임워크는 태그를 편집하지 않는다"가 깨짐 ③ OOM 문서의 수정 버전 매트릭스 2행(#6225는 v2.4.0, `e737f229`는 v2.6.0부터 릴리스). **①③은 문서에 반영 완료(2026-12-31)**, ②는 P2로 남음.
 - **주의 13건**: 첫 함수호출 그룹 수집 버그 수정(`> 0` → `>= 0`), 동적 지침 라우팅(기본 꺼짐), 프로세서 순서 한 칸 이동, **요청 프로세서 리스트가 둘로 쪼개짐**(`tool_request_processors` 신설 — 해석된 툴이 필요한 프로세서는 둘째 리스트에, 확장은 이름 기반 헬퍼로), `AgentTool`의 `mode` 변종(격리 Runner 아님), 플러그인 콜백 12→14개, SSE 끊김 처리와 `RunConfig.get_session_config` 추가(성장 벡터 B·C 완화), **`flows/llm_flows` 경로 전면 이동**(shim 유지).
 - **그대로**: 태그 5종과 thought 2단 구조, 기본 `AgentTool`의 격리 실행·state 양방향, 세션 스냅샷 deepcopy, `InMemorySessionService`에 evict 없음(성장 벡터 A).
 - **이벤트·압축·중단 봉인**(6절 추가 확인): `events/`가 3→14파일, `Event`에 `node_info`·`output`·`isolation_scope` 추가, 중단된 invocation을 **봉인 이벤트로 이력에 남김**, 압축이 Runner 소유로 옮겨지며 HITL 확인 요청을 보호, `StaleSessionError(ValueError)` 신설 → 잔존 실행 관측 명세의 전제와 직접 충돌.
